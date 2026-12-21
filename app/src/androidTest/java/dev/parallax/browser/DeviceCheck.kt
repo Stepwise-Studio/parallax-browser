@@ -42,6 +42,30 @@ class DeviceCheck {
         instrumentation.waitForIdleSync()
         return page
     }
+    @Test fun transparentBottomChromeAndLastLink() {
+        for ((background, text) in listOf("#f5fcff" to "#102133", "#202445" to "#fff")) {
+            val page = fixture("""<body style="margin:0;background:$background;color:$text">
+                <div style="height:170vh">Top of page</div>
+                <a href="#last" onclick="document.title='Final link tapped'"
+                    style="display:block;padding:8px;line-height:26px;color:$text">Last test link</a>
+            </body>""")
+            val menu = requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
+            val chromeBottom = menu.visibleBounds.bottom
+            instrumentation.runOnMainSync {
+                val webBounds = android.graphics.Rect()
+                assertTrue(page.web.getGlobalVisibleRect(webBounds))
+                assertTrue("Web content stops above chrome", webBounds.bottom > chromeBottom)
+                page.web.evaluateJavascript("window.scrollTo(0, document.documentElement.scrollHeight)", null)
+            }
+            waitUntil(5000) { page.atDocumentEnd }
+            val link = requireNotNull(device.wait(Until.findObject(By.text("Last test link")), 3000))
+            link.click()
+            waitUntil(5000) { page.title == "Final link tapped" }
+            instrumentation.runOnMainSync { page.web.scrollTo(0, 0) }
+            assertNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
+        }
+    }
+
     @Test fun media() = playClip(false)
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
