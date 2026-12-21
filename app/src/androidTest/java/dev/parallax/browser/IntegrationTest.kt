@@ -173,8 +173,9 @@ class IntegrationTest {
         tabCard(id).assertIsDisplayed().assertIsSelected()
     }
 
-    private fun holdAndDragTabRight(id: String) {
-        val bounds = tabCard(id).fetchSemanticsNode().boundsInRoot
+    private fun dragTabGripRight(id: String) {
+        val bounds = ui.onNodeWithTag("recent-tab-grip-$id", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val origin = IntArray(2)
         ui.runOnIdle { ui.activity.window.decorView.getLocationOnScreen(origin) }
         val x = origin[0] + bounds.center.x
@@ -188,8 +189,7 @@ class IntegrationTest {
             try { instrument.sendPointerSync(event) } finally { event.recycle() }
         }
         send(android.view.MotionEvent.ACTION_DOWN, x)
-        android.os.SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 350L)
-        val distance = bounds.width * .38f
+        val distance = tabCard(id).fetchSemanticsNode().boundsInRoot.width * .37f
         for (step in 1..12) {
             android.os.SystemClock.sleep(22)
             send(android.view.MotionEvent.ACTION_MOVE, x + distance * step / 12f)
@@ -229,9 +229,7 @@ class IntegrationTest {
         waitForFrontTab(b.id)
         assertEquals(listOf(a.id, b.id, c.id), order())
 
-        // A real Android hold is essential here: queued Compose test event times alone do not
-        // give the platform's long-press detector a wall-clock interval before the first move.
-        holdAndDragTabRight(b.id)
+        dragTabGripRight(b.id)
         checkOrder(b, a, c)
         waitForFrontTab(b.id)
         assertEquals(listOf("Close tab", "Move tab later"), tabCard(b.id).actions().map { it.label })

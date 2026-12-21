@@ -15,11 +15,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import kotlin.math.abs
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -440,7 +443,7 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Tabs · ${pages.size}", Modifier.padding(top = 20.dp, bottom = 4.dp),
             MaterialTheme.colorScheme.onBackground)
-        Text("Swipe up to close · Hold and drag to reorder",
+        Text("Swipe card up to close · Drag the grip to reorder",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 36.dp),
@@ -496,35 +499,68 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                             }
                         ) { _, amount -> dragY = minOf(0f, dragY + amount) }
                     }
-                    .pointerInput(tab.id, rightToLeft) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { dragX = 0f },
-                            onDragCancel = { dragX = 0f },
-                            onDragEnd = {
-                                val step = tabReorderStep(dragX, maxOf(56.dp.toPx(), size.width * .20f), rightToLeft)
-                                dragX = 0f
-                                if (step != null) moveCurrent(step)
-                            }
-                        ) { change, amount ->
-                            change.consume()
-                            dragX += amount.x
-                        }
-                    }
                     .clickable(role = Role.Button, onClickLabel = "Open tab") { select(tab) },
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
-                Column {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        tab.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(20.dp)) }
-                        Text(title, Modifier.weight(1f), maxLines = 1)
+                Box(Modifier.fillMaxSize()) {
+                    Column {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            tab.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(20.dp)) }
+                            Text(title, Modifier.weight(1f), maxLines = 1)
+                        }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (preview != null) Image(preview, null, Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                            else Text(android.net.Uri.parse(tab.address).host ?: "Parallax")
+                        }
                     }
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (preview != null) Image(preview, null, Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-                        else Text(android.net.Uri.parse(tab.address).host ?: "Parallax")
+                    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(48.dp)
+                        .testTag("recent-tab-grip-${tab.id}")
+                        .pointerInput(tab.id, rightToLeft) {
+                            awaitEachGesture {
+                                // An intentional drag starts on this grip only. Consume it in
+                                // Initial so the card and horizontal pager do not claim it.
+                                val finger = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (finger.isConsumed) return@awaitEachGesture
+                                finger.consume()
+                                var horizontal = 0f
+                                var vertical = 0f
+                                var step: Int? = null
+                                try {
+                                    while (true) {
+                                        val update = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = update.changes.firstOrNull { it.id == finger.id } ?: break
+                                        if (change.isConsumed || update.changes.any { it.id != finger.id && it.pressed }) break
+                                        val delta = change.positionChange()
+                                        horizontal += delta.x
+                                        vertical += delta.y
+                                        change.consume()
+                                        if (!change.pressed) {
+                                            if (abs(horizontal) > abs(vertical)) {
+                                                step = tabReorderStep(horizontal, 56.dp.toPx(), rightToLeft)
+                                            }
+                                            break
+                                        }
+                                        dragX = horizontal
+                                    }
+                                } finally {
+                                    dragX = 0f
+                                }
+                                step?.let { moveCurrent(it) }
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.size(28.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)) {
+                            for (row in -1..1) for (column in listOf(-.5f, .5f)) {
+                                drawCircle(ink, 1.2.dp.toPx(), center = center + Offset(
+                                    column * 5.dp.toPx(), row * 5.dp.toPx()
+                                ))
+                            }
+                        }
                     }
                 }
             }
