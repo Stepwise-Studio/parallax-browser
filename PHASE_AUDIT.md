@@ -125,3 +125,7 @@ Phone verified the left address pill, middle plus button, right overflow popup, 
 ### Backlog #9: provider-owned password access
 
 The normal browser shows Android Autofill availability and an explicit system Settings shortcut. The private profile has neither this Settings path nor Autofill eligibility. Android or the user's chosen provider retains custody and authentication; no password store, password export, or arbitrary-site passkey integration was added. Android 14 [verified status, system launch/return and private exclusion](https://github.com/Stepwise-Studio/parallax-browser/actions/runs/50903552578) with a synthetic empty login form and no real account. Filling saved entries remains a provider/device check.
+
+### Backlog #10: recent tabs
+
+Card-body horizontal paging and upward dismissal are separate from the centered grip's reorder gesture. A move changes position without replacing the tab; close and move actions remain available to accessibility services. [Android 14 AOSP](https://github.com/Stepwise-Studio/parallax-browser/actions/runs/50913499269) verified both directions, durable order through Activity recreation, the active overview card and closure with synthetic tabs.
