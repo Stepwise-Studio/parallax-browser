@@ -266,6 +266,24 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
     SideEffect { bridge.current = page }
     var overview by remember { mutableStateOf(false) }
     var settingsVisible by remember { mutableStateOf(false) }
+    var tabSearchVisible by remember { mutableStateOf(false) }
+
+    fun openFromSearch(address: String?, privately: Boolean) {
+        if (!tabSearchVisible) return
+        tabSearchVisible = false
+        if (privately && !privateSession) {
+            context.openPrivateBrowser(address)
+        } else {
+            bridge.exitVideo()
+            overview = false
+            page = Page(context, library).also { tab ->
+                tab.webDark = webDark
+                pages.add(tab)
+                address?.let(tab::open)
+            }
+        }
+    }
+
     LaunchedEffect(bridge.incoming, bridge.popup) {
         val url = bridge.incoming ?: bridge.popup ?: return@LaunchedEffect
         bridge.exitVideo()
@@ -276,6 +294,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
         }
         overview = false
         settingsVisible = false
+        tabSearchVisible = false
         page.open(url)
     }
     LaunchedEffect(page) {
@@ -301,8 +320,9 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             pages.forEach { it.release() }
         }
     }
-    BackHandler(settingsVisible || overview || page.back) {
+    BackHandler(tabSearchVisible || settingsVisible || overview || page.back) {
         when {
+            tabSearchVisible -> tabSearchVisible = false
             settingsVisible -> settingsVisible = false
             overview -> overview = false
             else -> page.web.goBack()
@@ -319,11 +339,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             Cards(pages, page, select = {
                 page = it
                 overview = false
-            }, add = {
-                page = Page(context, library)
-                pages.add(page)
-                overview = false
-            }, close = { removed ->
+            }, add = { tabSearchVisible = true }, close = { removed ->
                 val index = pages.indexOf(removed)
                 pages.remove(removed)
                 if (pages.isEmpty()) pages.add(Page(context, library))
@@ -374,7 +390,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
                 Bar(page, Modifier.align(Alignment.BottomCenter), frost,
                     showTabs = { overview = true },
                     showSettings = { settingsVisible = true },
-                    newTab = { page = Page(context, library).also { pages.add(it) } },
+                    newTab = { tabSearchVisible = true },
                     switchTab = { step ->
                         pages.getOrNull(pages.indexOf(page) + step)?.let { page = it }
                     })
@@ -382,6 +398,15 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
         }
         BrowserStatusStrip((context as MainActivity).window,
             page = page.takeIf { edgeWeb && bridge.fullscreen == null }, darkTheme = darkTheme)
+    }
+    if (tabSearchVisible) {
+        NewTabSearch(
+            initialPrivate = privateSession,
+            privateAvailable = android.os.Build.VERSION.SDK_INT >= 28,
+            engine = engines[prefs["Engine"]] ?: engines.getValue("Google"),
+            onDismiss = { tabSearchVisible = false },
+            onOpen = ::openFromSearch
+        )
     }
     bridge.fullscreen?.let { video ->
         BackHandler { bridge.exitVideo() }

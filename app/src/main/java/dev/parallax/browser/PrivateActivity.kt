@@ -1,6 +1,8 @@
 package dev.parallax.browser
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.os.*
 import android.view.WindowManager
 import android.webkit.WebView
@@ -44,12 +46,40 @@ class BrowserApp : Application() {
     }
 }
 
+private const val privateNavigation = "dev.parallax.browser.PRIVATE_NAVIGATION"
+private const val privateAddress = "dev.parallax.browser.PRIVATE_ADDRESS"
+
+internal fun Context.openPrivateBrowser(address: String? = null) {
+    if (Build.VERSION.SDK_INT < 28) return
+    val launch = Intent(this, PrivateActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    if (address != null) launch.setAction(privateNavigation).putExtra(privateAddress, address)
+    startActivity(launch)
+}
+
 class PrivateActivity : MainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         check(privateSession)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (savedInstanceState == null) receivePrivateAddress(intent)
         super.onCreate(savedInstanceState)
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receivePrivateAddress(intent)
+    }
+
+    private fun receivePrivateAddress(intent: Intent) {
+        if (intent.action != privateNavigation) return
+        val address = intent.getStringExtra(privateAddress)
+        intent.removeExtra(privateAddress)
+        // The private activity is not exported. Revalidate the local one-shot launch too.
+        if (address != null && address.startsWith("https://") && destination(address) == address) {
+            integration.incoming = address
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing && privateSession) {

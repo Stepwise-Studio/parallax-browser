@@ -22,4 +22,4 @@ Google is the initial search engine. Remote suggestions are off unless enabled. 
 
 ## Icons
 
-The controls use [Hugeicons Stroke Rounded](https://hugeicons.com/free-icons) from `@hugeicons/core-free-icons` 4.5.1. Add 01, Cancel 01 and More Vertical are converted to native Android vectors with their original 1.5-unit stroke. The [upstream MIT notice](app/src/main/assets/licenses/hugeicons-core-free-icons.md) is included in the APK.
+The controls use [Hugeicons Stroke Rounded](https://hugeicons.com/free-icons) from `@hugeicons/core-free-icons` 4.5.1. Add 01, Cancel 01, More Vertical, View and View Off are converted to native Android vectors with their original 1.5-unit stroke. The [upstream MIT notice](app/src/main/assets/licenses/hugeicons-core-free-icons.md) is included in the APK.
