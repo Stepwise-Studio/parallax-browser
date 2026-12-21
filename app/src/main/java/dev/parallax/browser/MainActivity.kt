@@ -510,7 +510,8 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                             submit(draft.text)
                         }))
                 } else {
-                    Box(Modifier.fillMaxWidth().height(52.dp).addressSwipes(showTabs, switchTab)
+                    Box(Modifier.fillMaxWidth().height(52.dp).testTag("browser-address")
+                        .addressSwipes(showTabs, switchTab)
                         .combinedClickable(onClickLabel = "Edit address", role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Address options",
                             onLongClick = { clipboardMenu = true }, onClick = {
                         page.compact = false

@@ -22,6 +22,87 @@ class IntegrationTest {
         finally { device.pressBack() }
     }
 
+    @Test fun wholeToolbarHidesAndRestoresOnScroll() {
+        val url = "https://toolbar.fixture.test/"
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val page = ui.activity.integration.current!!
+        val loaded = java.util.concurrent.atomic.AtomicBoolean()
+        val address = ui.onNodeWithTag("browser-address")
+        val newTab = ui.onNodeWithContentDescription("New tab")
+        val actions = ui.onNodeWithContentDescription("Page actions")
+        val editor = ui.onNodeWithContentDescription("Search or enter address")
+
+        ui.runOnIdle {
+            val original = page.web.webViewClient
+            page.web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
+                    if (req.url.host == "toolbar.fixture.test") android.webkit.WebResourceResponse(
+                        "text/html", "utf-8",
+                        ("<!doctype html><meta name=viewport content='width=device-width'>" +
+                            "<title>Scroll fixture</title><main style='height:3000px'>Scroll fixture</main>").byteInputStream()
+                    ) else original.shouldInterceptRequest(v, req)
+
+                override fun onPageStarted(v: android.webkit.WebView, u: String?, icon: android.graphics.Bitmap?) =
+                    original.onPageStarted(v, u, icon)
+
+                override fun onPageFinished(v: android.webkit.WebView, u: String?) {
+                    original.onPageFinished(v, u)
+                    if (u == url) loaded.set(true)
+                }
+            }
+            page.open(url)
+        }
+
+        fun check(timeout: Long = 8000, condition: () -> Boolean) {
+            ui.waitUntil(timeout) {
+                var ready = false
+                instrument.runOnMainSync { ready = condition() }
+                ready
+            }
+        }
+        fun scroll(dp: Int) = ui.runOnIdle {
+            val density = page.web.resources.displayMetrics.density
+            page.web.scrollTo(0, (dp * density).toInt())
+        }
+        fun assertControls(visible: Boolean) {
+            for (node in listOf(address, newTab, actions)) {
+                if (visible) node.assertIsDisplayed().assertHasClickAction() else node.assertDoesNotExist()
+            }
+        }
+
+        check { loaded.get() && page.progress == 100 && page.web.canScrollVertically(1) && page.web.scrollY == 0 }
+        assertControls(true)
+        scroll(520)
+        check { page.compact && !page.atDocumentEnd }
+        assertControls(false)
+        scroll(420)
+        check { !page.compact && page.web.scrollY > 0 }
+        assertControls(true)
+        scroll(650)
+        check { page.compact && !page.atDocumentEnd }
+        assertControls(false)
+        scroll(0)
+        check { !page.compact && page.web.scrollY == 0 }
+        assertControls(true)
+
+        address.performClick()
+        editor.assertIsFocused()
+        check {
+            androidx.core.view.ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
+                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+        }
+        editor.performTextReplacement("toolbarcheck")
+        editor.assertTextContains("toolbarcheck")
+        device.pressBack()
+        ui.waitUntil(5000) {
+            ui.onAllNodes(hasContentDescription("Search or enter address")).fetchSemanticsNodes().isEmpty()
+        }
+        assertControls(true)
+        address.performTouchInput { swipe(center, center.copy(y = -2f * height), 220L) }
+        ui.onNodeWithText("Done").assertIsDisplayed()
+    }
+
     @Test fun chooserAndDenials() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val previous = ui.activity.integration.current
