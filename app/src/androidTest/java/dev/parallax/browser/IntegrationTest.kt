@@ -2,6 +2,7 @@ package dev.parallax.browser
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
 import org.junit.*
@@ -101,6 +102,40 @@ class IntegrationTest {
         assertControls(true)
         address.performTouchInput { swipe(center, center.copy(y = -2f * height), 220L) }
         ui.onNodeWithText("Done").assertIsDisplayed()
+    }
+
+    @Test fun hugeiconsKeepBrowserControlTargetsAndLabels() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        ui.runOnIdle {
+            for (icon in listOf(R.drawable.hugeicons_add_01, R.drawable.hugeicons_cancel_01, R.drawable.hugeicons_more_vertical)) {
+                val vector = ui.activity.getDrawable(icon)!!
+                val bitmap = android.graphics.Bitmap.createBitmap(48, 48, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    vector.setBounds(0, 0, bitmap.width, bitmap.height)
+                    vector.draw(android.graphics.Canvas(bitmap))
+                    val all = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(all, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    assertTrue("Vector $icon did not render", all.any { android.graphics.Color.alpha(it) > 128 })
+                    for (i in 0 until bitmap.width) {
+                        assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(i, 0)))
+                        assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(i, bitmap.height - 1)))
+                        assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(0, i)))
+                        assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(bitmap.width - 1, i)))
+                    }
+                } finally { bitmap.recycle() }
+            }
+        }
+
+        fun checkTarget(description: String) = ui.onNodeWithContentDescription(description)
+            .assertIsDisplayed().assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+
+        checkTarget("New tab")
+        checkTarget("Page actions").performClick()
+        ui.onNodeWithText("Tabs").assertIsDisplayed().performClick()
+        checkTarget("Close new tab").performClick()
+        val original = ui.activity.integration.current
+        checkTarget("New tab").performTouchInput { click(center) }
+        ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
     }
 
     @Test fun chooserAndDenials() {

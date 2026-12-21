@@ -30,8 +30,6 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -40,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
@@ -411,7 +410,7 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         tab.icon?.let { Image(it.asImageBitmap(),null,Modifier.padding(start=12.dp).size(20.dp)) }
                         Text(tab.title.ifBlank { "New tab" }, Modifier.weight(1f).padding(start = 18.dp), maxLines = 1)
-                        IconButton({ close(tab) }) { Icon(Icons.Default.Close, "Close " + tab.title.ifBlank { "new tab" }) }
+                        IconButton({ close(tab) }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_cancel_01), "Close " + tab.title.ifBlank { "new tab" }) }
                     }
                     Box(Modifier.fillMaxSize().clickable(onClickLabel = "Open tab") { select(tab) }, contentAlignment = Alignment.Center) {
                         if (preview != null) Image(preview, tab.title.ifBlank { "Page preview" }, Modifier.fillMaxSize(),
@@ -422,7 +421,11 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
             }
         }
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            FilledTonalButton(add) { Text("+  New tab") }
+            FilledTonalButton(add) {
+                Icon(painterResource(R.drawable.hugeicons_add_01), contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("New tab")
+            }
             TextButton({ select(pages[pager.currentPage.coerceAtMost(pages.lastIndex)]) }) { Text("Done") }
         }
     }
@@ -553,7 +556,7 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
             }
         }
         if (!editing) FrostControl(frost, Modifier.size(52.dp)) {
-            IconButton(newTab) { Icon(Icons.Default.Add, "New tab") }
+            IconButton(newTab, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_add_01), "New tab") }
         }
         Box {
             FrostControl(if (editing) null else frost, Modifier.size(52.dp)) {
@@ -563,9 +566,9 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                     page.web.stopLoading()
                     page.progress = 100
                 } else menu = true
-            }) {
-                if (editing || page.progress < 100) Icon(Icons.Default.Close, if (editing) "Cancel editing" else "Stop loading")
-                else Icon(Icons.Default.MoreVert, "Page actions")
+            }, Modifier.size(48.dp)) {
+                if (editing || page.progress < 100) Icon(painterResource(R.drawable.hugeicons_cancel_01), if (editing) "Cancel editing" else "Stop loading")
+                else Icon(painterResource(R.drawable.hugeicons_more_vertical), "Page actions")
             }
             }
             BrowserMenu(page, menu, showTabs) { menu = false }
