@@ -89,6 +89,69 @@ class DeviceCheck {
         }
     }
 
+    @Test fun wholeToolbarHidesAndRestoresOnScroll() {
+        val page = fixture("""<main style="height:3000px">Toolbar scroll fixture</main>""", path = "toolbar-scroll")
+        val address = By.text("device.test")
+        val newTab = By.desc("New tab")
+        val pageActions = By.desc("Page actions")
+        val editor = By.desc("Search or enter address")
+
+        fun scrollTo(dp: Int) {
+            instrumentation.runOnMainSync {
+                val y = (dp * page.web.resources.displayMetrics.density).toInt()
+                page.web.scrollTo(0, y)
+            }
+        }
+
+        fun assertToolbarVisible() {
+            for (control in listOf(address, newTab, pageActions)) {
+                assertTrue("Missing $control", device.wait(Until.hasObject(control), 5000))
+            }
+        }
+
+        fun assertToolbarHidden() {
+            waitUntil(5000) { page.compact && !page.atDocumentEnd }
+            for (control in listOf(address, newTab, pageActions)) {
+                assertTrue("Still visible: $control", device.wait(Until.gone(control), 5000))
+            }
+        }
+
+        waitUntil(5000) { page.progress == 100 && page.web.canScrollVertically(1) }
+        assertToolbarVisible()
+        scrollTo(520)
+        assertToolbarHidden()
+        scrollTo(420)
+        waitUntil(5000) { !page.compact && page.web.scrollY > 0 }
+        assertToolbarVisible()
+        scrollTo(650)
+        assertToolbarHidden()
+        scrollTo(0)
+        assertToolbarVisible()
+
+        val screenDensity = instrumentation.targetContext.resources.displayMetrics.density
+        val addressNode = requireNotNull(device.wait(Until.findObject(address), 5000))
+        val addressCenter = addressNode.visibleCenter
+        assertTrue(device.click(addressCenter.x, addressCenter.y))
+        assertTrue("Address editor is not exposed", device.wait(Until.hasObject(editor), 5000))
+        waitUntil(5000) {
+            val decor = activity.window.decorView
+            androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+        }
+        val input = requireNotNull(device.findObject(editor))
+        input.text = "local toolbar query"
+        assertTrue(device.wait(Until.hasObject(By.text("local toolbar query")), 5000))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(editor), 5000))
+        assertToolbarVisible()
+
+        // The address pill is still a drag and accessibility target after restoration.
+        assertTrue(device.swipe(addressCenter.x, addressCenter.y, addressCenter.x,
+            addressCenter.y - (110 * screenDensity).toInt(), 20))
+        assertTrue("Address swipe did not show tab overview",
+            device.wait(Until.hasObject(By.textStartsWith("Tabs · ")), 5000))
+    }
+
     @Test fun media() = playClip(false)
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
