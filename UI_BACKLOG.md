@@ -4,7 +4,7 @@ Recorded from the phone review. Work through one item at a time. Update [PROGRES
 
 1. [x] **Remove the bottom backing strip.** Let page content reach behind the floating address field, plus and three-dot controls. The shared container must be transparent, with frost on each control. Check light and dark pages for a hard horizontal edge and make sure the final webpage link remains tappable.
 2. [x] **Hide the whole toolbar on scroll.** Collapse the address field along with the plus and menu. Restore all three on reverse scroll or return to the top. Verify search, keyboard, tab gestures and accessibility after the controls reappear.
-3. [ ] **Make the top edge continuous.** Render content behind the transparent Android status bar. Keep clock and system icons readable across light and dark pages. Check portrait, landscape and cutouts.
+3. [x] **Make the top edge continuous.** Render content behind the transparent Android status bar. Keep clock and system icons readable across light and dark pages. Check portrait, landscape and cutouts.
 4. [ ] **Replace the current icons with Hugeicons.** Verify the source and licence, use the same stroke weight throughout and preserve touch targets and accessibility labels.
 5. [ ] **Refine selection colours.** Use a slightly more vibrant blue for selected text with a darker, subtle blue highlight. Check the entire selection, cursor, handles and legibility in both themes.
 6. [ ] **Redesign Settings.** Give it a dedicated, readable layout with grouped navigation, clear current values and controls that show their state. Preserve all existing settings and check that changes persist.

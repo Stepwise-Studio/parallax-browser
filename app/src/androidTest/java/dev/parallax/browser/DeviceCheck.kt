@@ -13,7 +13,7 @@ class DeviceCheck {
     val device = UiDevice.getInstance(instrumentation)
     private lateinit var activity: MainActivity
     @Before fun setup() { ui.scenario.onActivity { activity = it } }
-    private fun waitUntil(timeout:Long, condition:()->Boolean) {
+    private fun waitUntil(timeout: Long, failure: () -> String = { "Timed out" }, condition: () -> Boolean) {
         val end = android.os.SystemClock.elapsedRealtime() + timeout
         while (android.os.SystemClock.elapsedRealtime() < end) {
             var ok = false
@@ -21,7 +21,7 @@ class DeviceCheck {
             if (ok) return
             Thread.sleep(80)
         }
-        fail("Timed out")
+        fail(failure())
     }
     private fun fixture(html:String, path: String = ""): Page {
         val url = "https://device.test/$path"
@@ -57,6 +57,12 @@ class DeviceCheck {
                 <main style="display:block;min-height:2600px">Top of page</main>
                 <a id="last" href="#last" onclick="event.preventDefault();document.title='Final link tapped'"
                     style="display:block;padding:8px;line-height:26px;color:$text">Last test link</a>
+                <script>
+                    window.lastPointer = null;
+                    document.addEventListener('pointerdown', e => {
+                        window.lastPointer = [e.target.id, e.clientX, e.clientY];
+                    }, true);
+                </script>
             </body>""", path = if (background == "#f5fcff") "chrome-light" else "chrome-dark")
             waitUntil(5000) { page.progress == 100 && page.web.canScrollVertically(1) }
             instrumentation.runOnMainSync {
@@ -75,27 +81,163 @@ class DeviceCheck {
             waitUntil(5000) { page.atDocumentEnd }
             assertTrue("Floating toolbar still covers the document end",
                 device.wait(Until.gone(By.desc("Page actions")), 5000))
-            val tapResult = java.util.concurrent.ArrayBlockingQueue<android.graphics.Point>(1)
+            val visible = java.util.concurrent.CountDownLatch(1)
             instrumentation.runOnMainSync {
-                val location = IntArray(2)
-                page.web.getLocationOnScreen(location)
-                val viewWidth = page.web.width
-                page.web.evaluateJavascript("""(() => {
-                    const r = document.querySelector('#last').getBoundingClientRect();
-                    return [r.left + 40, r.top + r.height / 2, window.innerWidth];
-                })()""") { value ->
-                    val point = org.json.JSONArray(value)
-                    val scale = viewWidth / point.getDouble(2)
-                    tapResult.offer(android.graphics.Point(
-                        location[0] + (point.getDouble(0) * scale).toInt(),
-                        location[1] + (point.getDouble(1) * scale).toInt()))
-                }
+                page.web.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) = visible.countDown()
+                })
             }
-            val tap = requireNotNull(tapResult.poll(4, java.util.concurrent.TimeUnit.SECONDS))
-            assertTrue("Could not tap last link on $background", device.click(tap.x, tap.y))
-            waitUntil(5000) { page.title == "Final link tapped" }
+            assertTrue("The final WebView frame did not settle",
+                visible.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            fun js(code: String): String {
+                val results = java.util.concurrent.ArrayBlockingQueue<String>(1)
+                instrumentation.runOnMainSync {
+                    page.web.evaluateJavascript(code) { results.offer(it ?: "null") }
+                }
+                return requireNotNull(results.poll(4, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            val target = org.json.JSONArray(js("""(() => {
+                const r = document.querySelector('#last').getBoundingClientRect();
+                const x = (r.left + r.right) / 2;
+                const y = (r.top + r.bottom) / 2;
+                return [x, y, window.innerWidth, window.innerHeight, document.elementFromPoint(x, y)?.id || ''];
+            })()"""))
+            assertEquals("Final link is not hit-testable in the painted viewport: $target",
+                "last", target.getString(4))
+            val location = IntArray(2)
+            val webBounds = android.graphics.Rect()
+            var scale = 0.0
+            instrumentation.runOnMainSync {
+                page.web.getLocationOnScreen(location)
+                assertTrue(page.web.getGlobalVisibleRect(webBounds))
+                scale = page.web.width / target.getDouble(2)
+            }
+            val x = location[0] + (target.getDouble(0) * scale).toInt()
+            val y = location[1] + (target.getDouble(1) * scale).toInt()
+            assertTrue("Fixture tap ($x,$y) outside $webBounds for $target", webBounds.contains(x, y))
+            assertTrue("Could not dispatch the final-link tap on $background", device.click(x, y))
+            val deadline = android.os.SystemClock.elapsedRealtime() + 6000
+            var tapState: org.json.JSONArray
+            do {
+                tapState = org.json.JSONArray(js("[document.title, window.lastPointer]"))
+                if (tapState.getString(0) == "Final link tapped") break
+                Thread.sleep(160)
+            } while (android.os.SystemClock.elapsedRealtime() < deadline)
+            assertEquals("Tap did not reach the final link: viewport=$target screen=($x,$y) state=$tapState",
+                "Final link tapped", tapState.getString(0))
             instrumentation.runOnMainSync { page.web.scrollTo(0, 0) }
             assertTrue(device.wait(Until.hasObject(By.desc("Page actions")), 5000))
+        }
+    }
+
+    @Test fun continuousStatusBarTracksPageContrast() {
+        var page: Page? = null
+        val cutout = InstrumentationRegistry.getArguments().getString("parallaxCutout") == "true"
+        fun assertFrame(darkIcons: Boolean, landscape: Boolean, color: String) {
+            val points = ArrayList<android.graphics.Point>()
+            var actualDarkIcons = false
+            var lastStatus = "No window metrics"
+            waitUntil(10000, { "Window did not settle for $color: $lastStatus" }) {
+                val decor = activity.window.decorView
+                val mode = activity.resources.configuration.orientation
+                val nowLandscape = mode == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
+                actualDarkIcons = controller.isAppearanceLightStatusBars
+                lastStatus = "focused=${decor.hasWindowFocus()}, landscape=$nowLandscape, darkIcons=$actualDarkIcons, cutout=$cutout"
+                decor.hasWindowFocus() && nowLandscape == landscape &&
+                    (cutout || actualDarkIcons == darkIcons)
+            }
+            instrumentation.runOnMainSync {
+                val decor = activity.window.decorView
+                val insets = requireNotNull(androidx.core.view.ViewCompat.getRootWindowInsets(decor))
+                val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                val webBounds = android.graphics.Rect()
+                val windowBounds = android.graphics.Rect()
+                assertTrue(requireNotNull(page).web.getGlobalVisibleRect(webBounds))
+                assertTrue(decor.getGlobalVisibleRect(windowBounds))
+                assertEquals("WebView should reach behind the status bar", windowBounds.top, webBounds.top)
+                assertEquals("Keep the left cutout safe", windowBounds.left + safe.left, webBounds.left)
+                assertEquals("Keep the right cutout safe", windowBounds.right - safe.right, webBounds.right)
+                assertEquals("Keep the bottom controls safe", windowBounds.bottom - safe.bottom, webBounds.bottom)
+                assertTrue("Status bar is visible", bars.top > 0)
+                if (cutout) {
+                    val notch = requireNotNull(insets.displayCutout) { "Missing emulated cutout" }
+                    assertTrue("Keep the rotated notch safe",
+                        !landscape || notch.safeInsetLeft > 0 || notch.safeInsetRight > 0)
+                }
+                if (!landscape) {
+                    val notches = insets.displayCutout?.boundingRects.orEmpty()
+                    val windowLocation = IntArray(2)
+                    decor.getLocationOnScreen(windowLocation)
+                    for (percent in listOf(34, 41, 50, 59, 66)) {
+                        val x = webBounds.left + webBounds.width() * percent / 100
+                        val y = windowBounds.top + bars.top / 2
+                        if (notches.none { it.contains(x, y) }) {
+                            points += android.graphics.Point(x - windowBounds.left + windowLocation[0],
+                                y - windowBounds.top + windowLocation[1])
+                        }
+                    }
+                }
+            }
+
+            if (!landscape) {
+                val expected = android.graphics.Color.parseColor(color)
+                val tinted = android.graphics.Color.rgb(
+                    (android.graphics.Color.red(expected) * .43).toInt(),
+                    (android.graphics.Color.green(expected) * .43).toInt(),
+                    (android.graphics.Color.blue(expected) * .43).toInt())
+                fun close(actual: Int, candidate: Int) = listOf(0, 8, 16).all { shift ->
+                    kotlin.math.abs((actual ushr shift and 255) - (candidate ushr shift and 255)) <= 12
+                }
+                fun readable(actual: Int): Boolean {
+                    val luma = androidx.core.graphics.ColorUtils.calculateLuminance(actual)
+                    return (if (actualDarkIcons) (luma + .05) / .05 else 1.05 / (luma + .05)) >= 4.5
+                }
+                val deadline = android.os.SystemClock.elapsedRealtime() + 6000
+                var matched = false
+                var sampled = emptyList<String>()
+                while (!matched && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    if (cutout) instrumentation.runOnMainSync {
+                        val decor = activity.window.decorView
+                        actualDarkIcons = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
+                            .isAppearanceLightStatusBars
+                    }
+                    val screen = instrumentation.uiAutomation.takeScreenshot()
+                    if (screen != null) {
+                        try {
+                            val rgb = points.filter { it.x in 0 until screen.width && it.y in 0 until screen.height }
+                                .map { screen.getPixel(it.x, it.y) }
+                            sampled = rgb.map { "%08x".format(it) }
+                            // A notch can produce a mixed sample. In that case the application's
+                            // protective tint is allowed only if the observed icons still have contrast.
+                            matched = rgb.any { sample ->
+                                readable(sample) && (close(sample, expected) ||
+                                    (cutout && !actualDarkIcons && close(sample, tinted)))
+                            }
+                        } finally { screen.recycle() }
+                    }
+                    if (!matched) Thread.sleep(200)
+                }
+                assertTrue("Status strip should show $color with readable icons; pixels=$sampled, " +
+                    "screen points=$points, finalDarkIcons=$actualDarkIcons, window=$lastStatus", matched)
+            }
+        }
+
+        device.setOrientationNatural()
+        try {
+            for ((color, darkIcons) in listOf("#f5f9ff" to true, "#172135" to false)) {
+                page = fixture("""<body style="background:$color;margin:0"><main style="height:2200px"></main></body>""",
+                    path = if (darkIcons) "status-light" else "status-dark")
+                assertFrame(darkIcons, landscape = false, color)
+            }
+            device.setOrientationLeft()
+            assertFrame(darkIcons = false, landscape = true, color = "#172135")
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
         }
     }
 
