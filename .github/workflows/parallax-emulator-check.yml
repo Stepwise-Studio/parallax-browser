@@ -30,6 +30,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           SDK="$ANDROID_HOME"
           adb="$SDK/platform-tools/adb"
@@ -38,6 +40,7 @@ jobs:
           "$adb" start-server
           "$SDK/emulator/emulator" -version
           "$SDK/emulator/emulator" -accel-check
+          if ldd "$SDK/emulator/qemu/linux-x86_64/qemu-system-x86_64" | grep "not found"; then exit 1; fi
           "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 2048 -cores 2 >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
           emu_pid=$!
           trap 'exit_code=$?; device emu kill >/dev/null 2>&1 || kill "$emu_pid" >/dev/null 2>&1 || true; if [ "$exit_code" -ne 0 ]; then "$adb" devices -l; tail -150 "$RUNNER_TEMP/parallax-emulator.log"; fi' EXIT
