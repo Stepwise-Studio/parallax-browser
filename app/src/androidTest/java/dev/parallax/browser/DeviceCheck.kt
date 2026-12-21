@@ -141,7 +141,8 @@ class DeviceCheck {
                 val mode = activity.resources.configuration.orientation
                 val nowLandscape = mode == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
-                nowLandscape == landscape && controller.isAppearanceLightStatusBars == darkIcons
+                decor.hasWindowFocus() && nowLandscape == landscape &&
+                    controller.isAppearanceLightStatusBars == darkIcons
             }
             instrumentation.runOnMainSync {
                 val decor = activity.window.decorView
@@ -180,19 +181,20 @@ class DeviceCheck {
                 }
                 val deadline = android.os.SystemClock.elapsedRealtime() + 6000
                 var matched = false
+                var sampled = emptyList<String>()
                 while (!matched && android.os.SystemClock.elapsedRealtime() < deadline) {
                     val screen = instrumentation.uiAutomation.takeScreenshot()
                     if (screen != null) {
                         try {
-                            matched = points.any { point ->
-                                point.x in 0 until screen.width && point.y in 0 until screen.height &&
-                                    close(screen.getPixel(point.x, point.y))
-                            }
+                            val rgb = points.filter { it.x in 0 until screen.width && it.y in 0 until screen.height }
+                                .map { screen.getPixel(it.x, it.y) }
+                            sampled = rgb.map { "%08x".format(it) }
+                            matched = rgb.any(::close)
                         } finally { screen.recycle() }
                     }
                     if (!matched) Thread.sleep(200)
                 }
-                assertTrue("The status strip should show the page's $color, not a solid backing", matched)
+                assertTrue("Status strip should show $color; pixels=$sampled, screen points=$points", matched)
             }
         }
 

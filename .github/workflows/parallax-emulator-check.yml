@@ -66,6 +66,8 @@ jobs:
           done
           test "$(device emu avd name | head -1 | tr -d '\r')" = ParallaxCI34
           device shell settings put secure show_ime_with_hard_keyboard 1
+          device shell settings put system screen_off_timeout 7200000
+          device shell svc power stayon true
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
@@ -77,9 +79,17 @@ jobs:
             local result
             printf 'Testing %s %s\n' "$testcase" "$*"
             device shell pm clear dev.parallax.browser | grep -q 'Success' || return 1
+            device shell input keyevent KEYCODE_WAKEUP
+            device shell wm dismiss-keyguard
+            device shell cmd statusbar collapse
+            printf 'Display state before test:\n'
+            device shell dumpsys power | grep -E 'mWakefulness=|mInteractive=' | head -10 || true
             result=$(device shell am instrument -w "$@" -e class "$testcase" dev.parallax.browser.test/androidx.test.runner.AndroidJUnitRunner) || return 1
             printf '%s\n' "$result"
-            grep -q 'OK (1 test)' <<<"$result"
+            if ! grep -q 'OK (1 test)' <<<"$result"; then
+              device shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=' | head -10 || true
+              return 1
+            fi
           }
           status_scenario='dev.parallax.browser.DeviceCheck#continuousStatusBarTracksPageContrast'
           failures=0
