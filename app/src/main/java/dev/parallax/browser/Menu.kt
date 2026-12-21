@@ -79,7 +79,11 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings
                 Column(Modifier.heightIn(max = maxMenuHeight).verticalScroll(rememberScrollState()).padding(vertical = 5.dp)) {
                     fun closeThen(action: () -> Unit): () -> Unit = { dismiss(); action() }
                     DropdownMenuItem({ Text("Tabs") }, closeThen(showTabs))
-                    if (!privateSession) DropdownMenuItem({ Text("Settings") }, closeThen(showSettings))
+                    if (privateSession) {
+                        DropdownMenuItem({ Text("End private session") }, closeThen { activity.finishAndRemoveTask() })
+                    } else {
+                        DropdownMenuItem({ Text("Settings") }, closeThen(showSettings))
+                    }
                     if (available) {
                         DropdownMenuItem({ Text("Reload") }, closeThen { page.web.reload() })
                         DropdownMenuItem({ Text("Back") }, closeThen { page.web.goBack() }, enabled = page.back)
@@ -103,9 +107,7 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings
                             })
                         }
                     }
-                    if (privateSession) {
-                        DropdownMenuItem({ Text("End private session") }, closeThen { activity.finishAndRemoveTask() })
-                    } else {
+                    if (!privateSession) {
                         if (android.os.Build.VERSION.SDK_INT >= 28) DropdownMenuItem({ Text("Private browsing") }, closeThen {
                             activity.openPrivateBrowser()
                         })
