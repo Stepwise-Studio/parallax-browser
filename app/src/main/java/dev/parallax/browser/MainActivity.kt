@@ -15,6 +15,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,6 +31,7 @@ import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -38,6 +41,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -355,7 +359,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
                 if (page == removed) page = pages[index.coerceAtMost(pages.lastIndex)]
                 removed.release()
                 if (pages.size == 1 && page.address.isBlank()) overview = false
-            })
+            }, reorder = { tab, step -> Snapshot.withMutableSnapshot { pages.moveTabBy(tab, step) } })
         } else if (page.rendererLost) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("This page stopped responding",color=MaterialTheme.colorScheme.onBackground)
@@ -426,16 +430,23 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
 
 @Composable
 private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
-                  add: () -> Unit, close: (Page) -> Unit) {
+                  add: () -> Unit, close: (Page) -> Unit, reorder: (Page, Int) -> Int?) {
     val pager = rememberPagerState(initialPage = pages.indexOf(selected)) { pages.size }
+    val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val scale by animateFloatAsState(if (entered) 1f else .94f, tween(180), label = "Tab overview")
-    Column(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Tabs · ${pages.size}", Modifier.padding(24.dp), MaterialTheme.colorScheme.onBackground)
+    Column(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Tabs · ${pages.size}", Modifier.padding(top = 20.dp, bottom = 4.dp),
+            MaterialTheme.colorScheme.onBackground)
+        Text("Swipe up to close · Hold and drag to reorder",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 36.dp),
             pageSpacing = 14.dp, key = { pages[it].id }) { index ->
             val tab = pages[index]
+            val title = tab.title.ifBlank { "New tab" }
             val preview = remember(tab) {
                 val view = tab.live
                 if (privateSession || view == null || view.width < 3 || view.height < 3 || tab.address.isEmpty()) null else {
@@ -448,16 +459,70 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                     bitmap.asImageBitmap()
                 }
             }
-            Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        tab.icon?.let { Image(it.asImageBitmap(),null,Modifier.padding(start=12.dp).size(20.dp)) }
-                        Text(tab.title.ifBlank { "New tab" }, Modifier.weight(1f).padding(start = 18.dp), maxLines = 1)
-                        IconButton({ close(tab) }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_cancel_01), "Close " + tab.title.ifBlank { "new tab" }) }
+            val closeCurrent by rememberUpdatedState({ close(tab) })
+            val moveCurrent by rememberUpdatedState<(Int) -> Boolean>({ step ->
+                val destination = reorder(tab, step)
+                if (destination != null) pager.requestScrollToPage(destination)
+                destination != null
+            })
+            var dragX by remember(tab.id) { mutableFloatStateOf(0f) }
+            var dragY by remember(tab.id) { mutableFloatStateOf(0f) }
+
+            Surface(
+                Modifier.fillMaxSize().testTag("recent-tab-${tab.id}")
+                    .graphicsLayer {
+                        translationX = dragX * .56f
+                        translationY = dragY
+                        if (size.height > 0f) alpha = (1f + dragY / size.height).coerceIn(.6f, 1f)
                     }
-                    Box(Modifier.fillMaxSize().clickable(onClickLabel = "Open tab") { select(tab) }, contentAlignment = Alignment.Center) {
-                        if (preview != null) Image(preview, tab.title.ifBlank { "Page preview" }, Modifier.fillMaxSize(),
+                    .semantics {
+                        this.selected = pager.settledPage == index
+                        stateDescription = "Tab ${index + 1} of ${pages.size}"
+                        customActions = buildList {
+                            add(CustomAccessibilityAction("Close tab") { closeCurrent(); true })
+                            if (index > 0) add(CustomAccessibilityAction("Move tab earlier") { moveCurrent(-1) })
+                            if (index < pages.lastIndex) add(CustomAccessibilityAction("Move tab later") { moveCurrent(1) })
+                        }
+                    }
+                    .pointerInput(tab.id) {
+                        // Wait for vertical slop; unheld horizontal swipes are left to the pager.
+                        detectVerticalDragGestures(
+                            onDragStart = { dragY = 0f },
+                            onDragCancel = { dragY = 0f },
+                            onDragEnd = {
+                                val shouldClose = dragY <= -maxOf(64.dp.toPx(), size.height * .15f)
+                                dragY = 0f
+                                if (shouldClose) closeCurrent()
+                            }
+                        ) { _, amount -> dragY = minOf(0f, dragY + amount) }
+                    }
+                    .pointerInput(tab.id, rightToLeft) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { dragX = 0f },
+                            onDragCancel = { dragX = 0f },
+                            onDragEnd = {
+                                val step = tabReorderStep(dragX, maxOf(56.dp.toPx(), size.width * .20f), rightToLeft)
+                                dragX = 0f
+                                if (step != null) moveCurrent(step)
+                            }
+                        ) { change, amount ->
+                            change.consume()
+                            dragX += amount.x
+                        }
+                    }
+                    .clickable(role = Role.Button, onClickLabel = "Open tab") { select(tab) },
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Column {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tab.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(20.dp)) }
+                        Text(title, Modifier.weight(1f), maxLines = 1)
+                    }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (preview != null) Image(preview, null, Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                         else Text(android.net.Uri.parse(tab.address).host ?: "Parallax")
                     }

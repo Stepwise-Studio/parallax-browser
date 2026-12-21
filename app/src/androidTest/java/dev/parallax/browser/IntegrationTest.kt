@@ -1,8 +1,10 @@
 package dev.parallax.browser
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -142,11 +144,93 @@ class IntegrationTest {
         checkTarget("New tab")
         checkTarget("Page actions").performClick()
         ui.onNodeWithText("Tabs").assertIsDisplayed().performClick()
-        checkTarget("Close new tab").performClick()
+        ui.onNodeWithContentDescription("Close new tab").assertDoesNotExist()
+        val activeId = ui.activity.integration.current!!.id
+        assertTrue(tabCard(activeId).actions().single { it.label == "Close tab" }.let { action ->
+            ui.runOnIdle { action.action() }
+        })
         val original = ui.activity.integration.current
         checkTarget("New tab").performTouchInput { click(center) }
         ui.onNodeWithText("Open blank tab").assertIsDisplayed().performClick()
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
+    }
+
+    private fun tabCard(id: String) = ui.onNodeWithTag("recent-tab-$id")
+
+    private fun SemanticsNodeInteraction.actions() =
+        fetchSemanticsNode().config[SemanticsActions.CustomActions]
+
+    private fun openTabs() {
+        ui.onNodeWithContentDescription("Page actions").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Tabs").assertIsDisplayed().performClick()
+    }
+
+    private fun waitForFrontTab(id: String) {
+        ui.waitUntil(6000) {
+            ui.onAllNodes(hasTestTag("recent-tab-$id")).fetchSemanticsNodes()
+                .any { it.config.getOrNull(SemanticsProperties.Selected) == true }
+        }
+        tabCard(id).assertIsDisplayed().assertIsSelected()
+    }
+
+    @Test fun recentTabSwipesPageCloseAndReorderWithoutLosingSavedOrder() {
+        val library = Library.get(ui.activity)
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        ui.waitUntil(5000) { runBlocking { library.dao.tabs().isNotEmpty() } }
+        val a = Tab(id = "fixture-a", title = "Fixture Alpha", active = true, position = 0)
+        val b = Tab(id = "fixture-b", title = "Fixture Birch", position = 1)
+        val c = Tab(id = "fixture-c", title = "Fixture Cedar", position = 2)
+        runBlocking { library.dao.replace(listOf(a, b, c)) }
+        ui.activityRule.scenario.recreate()
+        ui.waitUntil(10000) { ui.activity.integration.current?.id == a.id }
+
+        fun order() = runBlocking { library.dao.tabs().map { it.id } }
+        fun checkOrder(vararg tabs: Tab) {
+            ui.waitUntil(6000) { order() == tabs.map { it.id } }
+        }
+
+        openTabs()
+        waitForFrontTab(a.id)
+        ui.onNodeWithContentDescription("Close Fixture Alpha").assertDoesNotExist()
+        assertEquals(listOf("Close tab", "Move tab later"), tabCard(a.id).actions().map { it.label })
+
+        tabCard(a.id).performTouchInput {
+            swipe(Offset(width * .85f, center.y), Offset(width * .12f, center.y), 220L)
+        }
+        waitForFrontTab(b.id)
+        assertEquals(listOf(a.id, b.id, c.id), order())
+
+        tabCard(b.id).performTouchInput {
+            down(center)
+            advanceEventTime(800)
+            moveTo(Offset(width * .8f, center.y), 200)
+            up()
+        }
+        checkOrder(b, a, c)
+        waitForFrontTab(b.id)
+        assertEquals(listOf("Close tab", "Move tab later"), tabCard(b.id).actions().map { it.label })
+
+        ui.activityRule.scenario.recreate()
+        ui.waitUntil(10000) { ui.activity.integration.current?.id == a.id }
+        assertEquals(listOf(b.id, a.id, c.id), order())
+        openTabs()
+        waitForFrontTab(a.id)
+
+        val moveLater = tabCard(a.id).actions().single { it.label == "Move tab later" }
+        assertTrue(ui.runOnIdle { moveLater.action() })
+        checkOrder(b, c, a)
+        waitForFrontTab(a.id)
+
+        tabCard(a.id).performTouchInput {
+            swipe(Offset(center.x, height * .8f), Offset(center.x, height * .18f), 250L)
+        }
+        checkOrder(b, c)
+        waitForFrontTab(c.id)
+        assertFalse(tabCard(c.id).actions().any { it.label == "Move tab later" })
+        val closeC = tabCard(c.id).actions().single { it.label == "Close tab" }
+        assertTrue(ui.runOnIdle { closeC.action() })
+        checkOrder(b)
+        ui.waitUntil(5000) { ui.activity.integration.current?.id == b.id }
     }
 
     @OptIn(ExperimentalTestApi::class)
