@@ -72,14 +72,13 @@ open class MainActivity : ComponentActivity() {
             val dark = darkMode(preferences["Appearance"], isSystemInDarkTheme())
             SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark
                 }
             }
             MaterialTheme(colorScheme = if (dark) night else day) {
                 val accent = MaterialTheme.colorScheme.primary
                 CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(accent, accent.copy(alpha = .19f))) {
-                    Browser(lifecycle)
+                    Browser(lifecycle, dark)
                 }
             }
         }
@@ -255,7 +254,7 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
 }
 
 @Composable
-fun Browser(lifecycle: Lifecycle) {
+private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
     val context = LocalContext.current
     val library = remember { Library.get(context) }
     val prefs by library.prefs.collectAsState()
@@ -304,7 +303,11 @@ fun Browser(lifecycle: Lifecycle) {
     BackHandler(overview || page.back) {
         if (overview) overview = false else page.web.goBack()
     }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
+    val edgeWeb = !overview && !page.rendererLost && page.address.isNotEmpty()
+    val safeSides = WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+    val safeArea = WindowInsets.safeDrawing.only(if (edgeWeb) safeSides else safeSides + WindowInsetsSides.Top)
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .windowInsetsPadding(safeArea).imePadding()) {
         if (overview) {
             Cards(pages, page, select = {
                 page = it
@@ -369,6 +372,8 @@ fun Browser(lifecycle: Lifecycle) {
                     })
             }
         }
+        BrowserStatusStrip((context as MainActivity).window,
+            page = page.takeIf { edgeWeb && bridge.fullscreen == null }, darkTheme = darkTheme)
     }
     bridge.fullscreen?.let { video ->
         BackHandler { bridge.exitVideo() }

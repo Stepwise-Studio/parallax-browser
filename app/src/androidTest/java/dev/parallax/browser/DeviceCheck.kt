@@ -99,6 +99,86 @@ class DeviceCheck {
         }
     }
 
+    @Test fun continuousStatusBarTracksPageContrast() {
+        var page: Page? = null
+        val cutout = InstrumentationRegistry.getArguments().getString("parallaxCutout") == "true"
+        fun assertFrame(darkIcons: Boolean, landscape: Boolean, color: String) {
+            val points = ArrayList<android.graphics.Point>()
+            waitUntil(10000) {
+                val decor = activity.window.decorView
+                val mode = activity.resources.configuration.orientation
+                val nowLandscape = mode == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
+                nowLandscape == landscape && controller.isAppearanceLightStatusBars == darkIcons
+            }
+            instrumentation.runOnMainSync {
+                val decor = activity.window.decorView
+                val insets = requireNotNull(androidx.core.view.ViewCompat.getRootWindowInsets(decor))
+                val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                val webBounds = android.graphics.Rect()
+                val windowBounds = android.graphics.Rect()
+                assertTrue(requireNotNull(page).web.getGlobalVisibleRect(webBounds))
+                assertTrue(decor.getGlobalVisibleRect(windowBounds))
+                assertEquals("WebView should reach behind the status bar", windowBounds.top, webBounds.top)
+                assertEquals("Keep the left cutout safe", windowBounds.left + safe.left, webBounds.left)
+                assertEquals("Keep the right cutout safe", windowBounds.right - safe.right, webBounds.right)
+                assertEquals("Keep the bottom controls safe", windowBounds.bottom - safe.bottom, webBounds.bottom)
+                assertTrue("Status bar is visible", bars.top > 0)
+                if (cutout) {
+                    val notch = requireNotNull(insets.displayCutout) { "Missing emulated cutout" }
+                    assertTrue("Keep the rotated notch safe",
+                        !landscape || notch.safeInsetLeft > 0 || notch.safeInsetRight > 0)
+                }
+                if (!landscape) {
+                    val notches = insets.displayCutout?.boundingRects.orEmpty()
+                    for (percent in listOf(36, 44, 50, 56, 64)) {
+                        val x = webBounds.left + webBounds.width() * percent / 100
+                        val y = windowBounds.top + bars.top / 2
+                        if (notches.none { it.contains(x, y) }) points += android.graphics.Point(x, y)
+                    }
+                }
+            }
+
+            if (!landscape) {
+                val expected = android.graphics.Color.parseColor(color)
+                fun close(actual: Int) = listOf(0, 8, 16).all { shift ->
+                    kotlin.math.abs((actual ushr shift and 255) - (expected ushr shift and 255)) <= 12
+                }
+                val deadline = android.os.SystemClock.elapsedRealtime() + 6000
+                var matched = false
+                while (!matched && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    val screen = instrumentation.uiAutomation.takeScreenshot()
+                    if (screen != null) {
+                        try {
+                            matched = points.any { point ->
+                                point.x in 0 until screen.width && point.y in 0 until screen.height &&
+                                    close(screen.getPixel(point.x, point.y))
+                            }
+                        } finally { screen.recycle() }
+                    }
+                    if (!matched) Thread.sleep(200)
+                }
+                assertTrue("The status strip should show the page's $color, not a solid backing", matched)
+            }
+        }
+
+        device.setOrientationNatural()
+        try {
+            for ((color, darkIcons) in listOf("#f5f9ff" to true, "#172135" to false)) {
+                page = fixture("""<body style="background:$color;margin:0"><main style="height:2200px"></main></body>""",
+                    path = if (darkIcons) "status-light" else "status-dark")
+                assertFrame(darkIcons, landscape = false, color)
+            }
+            device.setOrientationLeft()
+            assertFrame(darkIcons = false, landscape = true, color = "#172135")
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+        }
+    }
+
     @Test fun media() = playClip(false)
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
