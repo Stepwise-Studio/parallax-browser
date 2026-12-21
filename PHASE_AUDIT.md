@@ -121,3 +121,7 @@ Final installed APK SHA-256 matched the local debug artifact. Android confirmed 
 ### Toolbar and menu redesign follow-up
 
 Phone verified the left address pill, middle plus button, right overflow popup, Settings access, blue URL selection and swipe-up overview. Android 12+ uses a blurred sample of nearby page pixels after scrolling settles. Earlier entries describing a gradient-only toolbar and the three-dot button opening the bottom sheet are superseded. Dedicated settings and reading views still have their own panels.
+
+### Backlog #9: provider-owned password access
+
+The normal browser shows Android Autofill availability and an explicit system Settings shortcut. The private profile has neither this Settings path nor Autofill eligibility. Android or the user's chosen provider retains custody and authentication; no password store, password export, or arbitrary-site passkey integration was added. Android 14 [verified status, system launch/return and private exclusion](https://github.com/Stepwise-Studio/parallax-browser/actions/runs/50903552578) with a synthetic empty login form and no real account. Filling saved entries remains a provider/device check.

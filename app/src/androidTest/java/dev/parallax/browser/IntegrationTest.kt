@@ -219,6 +219,50 @@ class IntegrationTest {
         ui.onNodeWithText(value).assertIsDisplayed().performClick()
     }
 
+    @Test fun passwordSettingsShowsSystemStatusAndReturnsFromAndroidSettings() {
+        openSettings()
+        val expected = ui.runOnIdle { androidAutofillAvailability(ui.activity, privateSession = false) }
+        val systemTarget = ui.runOnIdle { androidSettingsIntent(ui.activity)?.component }
+        assertNotNull("The emulator should have Android Settings", systemTarget)
+        assertNotEquals(ui.activity.packageName, systemTarget!!.packageName)
+        ui.onNodeWithTag("parallax-settings").performScrollToNode(hasTestTag("android-autofill-status"))
+        ui.onNodeWithTag("android-autofill-status").assertIsDisplayed().assertTextContains(expected.label)
+        val original = ui.activity.integration.current
+
+        settingsRow("Open Android Settings").assertHasClickAction().performTouchInput { click(center) }
+        ui.waitUntil(15000) { frontActivity().contains("${systemTarget.packageName}/") }
+        assertTrue("Android Settings did not expose a visible window after launch",
+            device.wait(Until.hasObject(By.pkg(systemTarget.packageName)), 8000))
+        device.pressBack()
+        ui.waitUntil(12000) { frontActivity().contains(".MainActivity ") }
+        ui.onNodeWithTag("parallax-settings").assertIsDisplayed()
+        ui.onNodeWithTag("parallax-settings").performScrollToNode(hasTestTag("android-autofill-status"))
+        ui.onNodeWithTag("android-autofill-status").assertTextContains(expected.label)
+        ui.onNodeWithText("Back").performTouchInput { click(center) }
+        ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
+        ui.runOnIdle { assertSame(original, ui.activity.integration.current) }
+    }
+
+    private fun frontActivity(): String = device.executeShellCommand("dumpsys activity activities")
+        .lineSequence().firstOrNull {
+            ("topResumedActivity" in it || "mResumedActivity" in it) && "ActivityRecord" in it
+        }?.trim().orEmpty()
+
+    @SdkSuppress(minSdkVersion = 28)
+    @Test fun passwordSettingsStayOutOfPrivateBrowsing() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        ui.runOnIdle { ui.activity.openPrivateBrowser() }
+        ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
+        requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 12000)) {
+            "The blank isolated private session did not show its menu"
+        }.click()
+        val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000))
+        assertFalse("The browser must not offer password settings in private mode",
+            device.hasObject(By.text("Settings")))
+        end.click()
+        ui.waitUntil(8000) { frontActivity().contains(".MainActivity ") }
+    }
+
     @Test fun dedicatedSettingsShowsOptionsAndPersistsChanges() {
         val library = Library.get(ui.activity)
         openSettings()
@@ -334,10 +378,6 @@ class IntegrationTest {
         ui.onNodeWithContentDescription("New tab search input").assertIsFocused().performTextInput(target)
         ui.onNodeWithText("Go").performClick()
 
-        fun frontActivity(): String = device.executeShellCommand("dumpsys activity activities")
-            .lineSequence().firstOrNull {
-                ("topResumedActivity" in it || "mResumedActivity" in it) && "ActivityRecord" in it
-            }?.trim().orEmpty()
         ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
 
         val pageActions = By.desc("Page actions")

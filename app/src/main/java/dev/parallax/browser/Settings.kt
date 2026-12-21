@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 private data class SettingChoice(
     val key: String,
@@ -111,6 +113,9 @@ internal fun BrowserSettings(page: Page, onBack: () -> Unit) {
                         }
                     }
                 }
+                if (!privateSession) item {
+                    PasswordProvidersGroup(page.integration.activity)
+                }
                 item {
                     SettingsGroup("Browser and privacy") {
                         SettingsRow("Set default browser", "Open Android’s browser chooser.",
@@ -162,6 +167,36 @@ internal fun BrowserSettings(page: Page, onBack: () -> Unit) {
             }) { Text("Clear site data now") }
         }
     )
+}
+
+@Composable
+private fun PasswordProvidersGroup(activity: MainActivity) {
+    var state by remember(activity) { mutableStateOf(androidAutofillAvailability(activity, privateSession)) }
+    var manual by remember { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) state = androidAutofillAvailability(activity, privateSession)
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    SettingsGroup("Passwords and autofill") {
+        SettingsRow(
+            "Android autofill",
+            "Android and your chosen provider handle saved passwords. Parallax doesn’t read or store them.",
+            Modifier.testTag("android-autofill-status").semantics(mergeDescendants = true) {}
+        ) {
+            Text(state.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        SettingsDivider()
+        SettingsRow(
+            "Open Android Settings",
+            if (manual) "Open Settings manually and search for “passwords” or “autofill”."
+            else "Search for “passwords” or “autofill”. Use your provider’s own sign-in to view saved passwords.",
+            Modifier.clickable(role = Role.Button) { manual = !openAndroidPasswordSettings(activity) }
+        )
+    }
 }
 
 @Composable
