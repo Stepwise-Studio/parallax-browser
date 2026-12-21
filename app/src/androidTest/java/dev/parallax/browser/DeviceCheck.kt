@@ -138,9 +138,11 @@ class DeviceCheck {
             androidx.core.view.ViewCompat.getRootWindowInsets(decor)
                 ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
         }
-        val input = requireNotNull(device.findObject(editor))
-        input.text = "local toolbar query"
-        assertTrue(device.wait(Until.hasObject(By.text("local toolbar query")), 5000))
+        // Send keyboard events to the focused field, not ACTION_SET_TEXT on the
+        // wrapper semantics node that exposes the address editor description.
+        device.executeShellCommand("input text toolbarcheck")
+        assertTrue("Typed characters did not reach the address field",
+            device.wait(Until.hasObject(By.textContains("toolbarcheck")), 5000))
         device.pressBack()
         assertTrue(device.wait(Until.gone(editor), 5000))
         assertToolbarVisible()
