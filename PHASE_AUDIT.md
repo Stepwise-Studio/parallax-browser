@@ -47,7 +47,7 @@ This is the current assessment against [PLAN.md](PLAN.md). [PROGRESS.md](PROGRES
 | Page action sheet | Compose bottom sheet | Phone pass |
 | Independent UI and site themes | System, Light and Dark | Phone pass on example.org, CSS media preference emulator-tested |
 | Algorithmic darkening, per-site exceptions | Feature-gated WebSettingsCompat | Partial, visual effect on sites without native CSS not established |
-| Contrast, opaque fallback and live blur | Shaded controls and reserved page area | Visual contrast checked. No separate opaque mode or blur performance benchmark |
+| Contrast, opaque fallback and live blur | Individually shaded controls over the full safe WebView area | Android 14 light/dark fixtures reached the bottom safe edge and final scrollable links accepted a real tap. Hardware appearance and unscrollable fixed footers were not tested; no separate opaque mode or blur benchmark |
 
 ## 5 · Privacy
 
