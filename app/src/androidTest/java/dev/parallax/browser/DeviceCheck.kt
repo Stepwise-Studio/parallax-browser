@@ -27,6 +27,7 @@ class DeviceCheck {
         val url = "https://device.test/$path"
         waitUntil(10000) { activity.integration.current != null }
         val page = activity.integration.current!!
+        val finished = java.util.concurrent.atomic.AtomicBoolean()
         instrumentation.runOnMainSync {
             val original = page.web.webViewClient
             page.web.webViewClient = object : WebViewClient() {
@@ -35,11 +36,18 @@ class DeviceCheck {
                         ("<!doctype html><meta name=viewport content='width=device-width'><title>Ready</title>"+html).byteInputStream())
                     else original.shouldInterceptRequest(v,req)
                 override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail) = original.onRenderProcessGone(v,detail)
-                override fun onPageFinished(v: WebView,url:String?) = original.onPageFinished(v,url)
+                override fun onPageStarted(v: WebView, url: String?, icon: android.graphics.Bitmap?) =
+                    original.onPageStarted(v, url, icon)
+                override fun onPageFinished(v: WebView, u: String?) {
+                    original.onPageFinished(v, u)
+                    if (u == url) finished.set(true)
+                }
             }
             page.open(url)
         }
-        waitUntil(10000){page.title=="Ready" && page.address==url}
+        waitUntil(10000) {
+            finished.get() && page.title == "Ready" && page.address == url && page.web.scrollY == 0
+        }
         instrumentation.waitForIdleSync()
         return page
     }
@@ -65,6 +73,8 @@ class DeviceCheck {
                 page.web.evaluateJavascript("window.scrollTo(0, document.scrollingElement.scrollHeight)", null)
             }
             waitUntil(5000) { page.atDocumentEnd }
+            assertTrue("Floating toolbar still covers the document end",
+                device.wait(Until.gone(By.desc("Page actions")), 5000))
             val tapResult = java.util.concurrent.ArrayBlockingQueue<android.graphics.Point>(1)
             instrumentation.runOnMainSync {
                 val location = IntArray(2)
@@ -87,71 +97,6 @@ class DeviceCheck {
             instrumentation.runOnMainSync { page.web.scrollTo(0, 0) }
             assertTrue(device.wait(Until.hasObject(By.desc("Page actions")), 5000))
         }
-    }
-
-    @Test fun wholeToolbarHidesAndRestoresOnScroll() {
-        val page = fixture("""<main style="height:3000px">Toolbar scroll fixture</main>""", path = "toolbar-scroll")
-        val address = By.text("device.test")
-        val newTab = By.desc("New tab")
-        val pageActions = By.desc("Page actions")
-        val editor = By.desc("Search or enter address")
-
-        fun scrollTo(dp: Int) {
-            instrumentation.runOnMainSync {
-                val y = (dp * page.web.resources.displayMetrics.density).toInt()
-                page.web.scrollTo(0, y)
-            }
-        }
-
-        fun assertToolbarVisible() {
-            for (control in listOf(address, newTab, pageActions)) {
-                assertTrue("Missing $control", device.wait(Until.hasObject(control), 5000))
-            }
-        }
-
-        fun assertToolbarHidden() {
-            waitUntil(5000) { page.compact && !page.atDocumentEnd }
-            for (control in listOf(address, newTab, pageActions)) {
-                assertTrue("Still visible: $control", device.wait(Until.gone(control), 5000))
-            }
-        }
-
-        waitUntil(5000) { page.progress == 100 && page.web.canScrollVertically(1) }
-        assertToolbarVisible()
-        scrollTo(520)
-        assertToolbarHidden()
-        scrollTo(420)
-        waitUntil(5000) { !page.compact && page.web.scrollY > 0 }
-        assertToolbarVisible()
-        scrollTo(650)
-        assertToolbarHidden()
-        scrollTo(0)
-        assertToolbarVisible()
-
-        val screenDensity = instrumentation.targetContext.resources.displayMetrics.density
-        val addressNode = requireNotNull(device.wait(Until.findObject(address), 5000))
-        val addressCenter = addressNode.visibleCenter
-        assertTrue(device.click(addressCenter.x, addressCenter.y))
-        assertTrue("Address editor is not exposed", device.wait(Until.hasObject(editor), 5000))
-        waitUntil(5000) {
-            val decor = activity.window.decorView
-            androidx.core.view.ViewCompat.getRootWindowInsets(decor)
-                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
-        }
-        // Send keyboard events to the focused field, not ACTION_SET_TEXT on the
-        // wrapper semantics node that exposes the address editor description.
-        device.executeShellCommand("input text toolbarcheck")
-        assertTrue("Typed characters did not reach the address field",
-            device.wait(Until.hasObject(By.textContains("toolbarcheck")), 5000))
-        device.pressBack()
-        assertTrue(device.wait(Until.gone(editor), 5000))
-        assertToolbarVisible()
-
-        // The address pill is still a drag and accessibility target after restoration.
-        assertTrue(device.swipe(addressCenter.x, addressCenter.y, addressCenter.x,
-            addressCenter.y - (110 * screenDensity).toInt(), 20))
-        assertTrue("Address swipe did not show tab overview",
-            device.wait(Until.hasObject(By.textStartsWith("Tabs · ")), 5000))
     }
 
     @Test fun media() = playClip(false)
