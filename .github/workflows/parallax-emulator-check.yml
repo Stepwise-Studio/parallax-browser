@@ -94,7 +94,7 @@ jobs:
           unzip -p app/build/outputs/apk/debug/app-debug.apk assets/licenses/hugeicons-core-free-icons.md |
             cmp - app/src/main/assets/licenses/hugeicons-core-free-icons.md
           failures=0
+          run_check 'dev.parallax.browser.IntegrationTest#dedicatedSettingsShowsOptionsAndPersistsChanges' || failures=$((failures + 1))
           run_check 'dev.parallax.browser.IntegrationTest#historyGroupsSearchesReopensAndDeletesOnlyHistory' || failures=$((failures + 1))
           run_check 'dev.parallax.browser.IntegrationTest#privateDrawerRoutesToIsolatedSessionWithoutNormalHistory' || failures=$((failures + 1))
-          run_check 'dev.parallax.browser.IntegrationTest#dedicatedSettingsShowsOptionsAndPersistsChanges' || failures=$((failures + 1))
           test "$failures" -eq 0
