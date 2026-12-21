@@ -27,9 +27,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -75,8 +72,11 @@ open class MainActivity : ComponentActivity() {
                 }
             }
             MaterialTheme(colorScheme = if (dark) night else day) {
-                val accent = MaterialTheme.colorScheme.primary
-                CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(accent, accent.copy(alpha = .19f))) {
+                val selection = browserSelection(dark)
+                CompositionLocalProvider(
+                    LocalBrowserSelection provides selection,
+                    LocalTextSelectionColors provides selection.selectionColors
+                ) {
                     Browser(lifecycle, dark)
                 }
             }
@@ -435,7 +435,7 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
 @Composable
 private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: () -> Unit, newTab: () -> Unit, switchTab: (Int) -> Unit) {
     val prompt = if (privateSession) "Private search" else if (LocalDensity.current.fontScale > 1.25f) "Search" else "Search or enter address"
-    val accent = MaterialTheme.colorScheme.primary
+    val selection = LocalBrowserSelection.current
     val ink = MaterialTheme.colorScheme.onSurface
     var menu by remember { mutableStateOf(false) }
     var clipboardMenu by remember { mutableStateOf(false) }
@@ -500,18 +500,10 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                             errorIndicatorColor = Color.Transparent,
-                            selectionColors = TextSelectionColors(accent, accent.copy(alpha = .18f))
+                            cursorColor = selection.caret,
+                            selectionColors = selection.selectionColors
                         ),
-                        visualTransformation = VisualTransformation { value ->
-                            val selection = draft.selection
-                            val highlighted = buildAnnotatedString {
-                                append(value)
-                                if (!selection.collapsed && selection.max <= value.length) {
-                                    addStyle(SpanStyle(color = accent), selection.min, selection.max)
-                                }
-                            }
-                            TransformedText(highlighted, OffsetMapping.Identity)
-                        },
+                        visualTransformation = selection.selectedText(draft.selection),
                         placeholder = { Text(prompt) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = {

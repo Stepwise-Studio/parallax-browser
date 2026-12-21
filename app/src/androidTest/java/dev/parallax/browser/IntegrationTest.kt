@@ -1,6 +1,11 @@
 package dev.parallax.browser
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -136,6 +141,59 @@ class IntegrationTest {
         val original = ui.activity.integration.current
         checkTarget("New tab").performTouchInput { click(center) }
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun addressSelectionColorsAreRenderedAndEditableInBothThemes() {
+        val value = "PARALLAX TEST FIELD"
+        val title = "Search or enter address"
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val library = Library.get(ui.activity)
+
+        for ((dark, theme) in listOf(false to "Light", true to "Dark")) {
+            ui.runOnIdle { library.set("Appearance", theme) }
+            ui.waitUntil(10000) { library.prefs.value["Appearance"] == theme }
+            ui.onNodeWithTag("browser-address").performClick()
+            val editor = ui.onNodeWithContentDescription(title).assertIsFocused()
+            editor.performTextInput(value)
+            editor.assertTextContains(value)
+            // Exercise actual hardware-key events through the focused editor and IME.
+            editor.performKeyInput {
+                keyDown(Key.CtrlLeft)
+                pressKey(Key.A)
+                keyUp(Key.CtrlLeft)
+            }
+            ui.waitUntil(5000) {
+                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] ==
+                    TextRange(0, value.length)
+            }
+            val pixels = editor.captureToImage().toPixelMap()
+            val palette = browserSelection(dark)
+            fun close(a: Int, b: Int) = listOf(0, 8, 16).all { shift ->
+                kotlin.math.abs((a ushr shift and 255) - (b ushr shift and 255)) <= 8
+            }
+            var sawInk = false
+            var sawFill = false
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y].toArgb()
+                if (!sawInk && close(pixel, palette.inkArgb)) sawInk = true
+                if (!sawFill && close(pixel, palette.fillArgb)) sawFill = true
+            }
+            assertTrue("Selected foreground blue was not rendered in $theme", sawInk)
+            assertTrue("Selection fill was not rendered in $theme", sawFill)
+
+            editor.performKeyInput {
+                pressKey(Key.DirectionLeft)
+                repeat(7) { pressKey(Key.DirectionRight) }
+            }
+            ui.waitUntil(5000) {
+                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] == TextRange(7)
+            }
+            editor.performTextInput("X")
+            editor.assertTextContains(value.take(7) + "X" + value.drop(7))
+            device.pressBack()
+            ui.waitUntil(5000) { ui.onAllNodes(hasContentDescription(title)).fetchSemanticsNodes().isEmpty() }
+        }
     }
 
     @Test fun chooserAndDenials() {

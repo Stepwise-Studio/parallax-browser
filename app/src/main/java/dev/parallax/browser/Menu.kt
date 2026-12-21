@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -188,8 +189,9 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, dismiss: () 
 
 @Composable
 private fun FindPanel(page: Page) {
-    var term by remember { mutableStateOf("") }
+    var term by remember { mutableStateOf(TextFieldValue()) }
     var status by remember { mutableStateOf("") }
+    val selection = LocalBrowserSelection.current
     val web = page.web
     DisposableEffect(web) {
         web.setFindListener { index, total, done ->
@@ -197,10 +199,19 @@ private fun FindPanel(page: Page) {
         }
         onDispose { web.setFindListener(null); web.clearMatches() }
     }
-    OutlinedTextField(term, {
-        term = it
-        if (it.isEmpty()) { status = ""; web.clearMatches() } else web.findAllAsync(it)
-    }, Modifier.fillMaxWidth().padding(14.dp), singleLine=true, label={ Text("Find text") })
+    OutlinedTextField(term, { value ->
+        val previous = term.text
+        term = value
+        if (value.text != previous) {
+            if (value.text.isEmpty()) { status = ""; web.clearMatches() }
+            else web.findAllAsync(value.text)
+        }
+    }, Modifier.fillMaxWidth().padding(14.dp), singleLine = true, label = { Text("Find text") },
+        colors = OutlinedTextFieldDefaults.colors(
+            cursorColor = selection.caret,
+            selectionColors = selection.selectionColors
+        ),
+        visualTransformation = selection.selectedText(term.selection))
     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
         TextButton({web.findNext(false)}) {Text("Previous")}
         Text(status)
