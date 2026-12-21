@@ -35,7 +35,7 @@ internal fun homeArtFrame(columns: Int, rows: Int, frame: Int): List<String> {
                         abs(orbit - 1) < .073 && (planet >= .37 || ringY > .13) ->
                             if (ringY > 0) '-' else '.'
                         abs(planet - .37) < .030 && lit > -.19 ->
-                            if (lit < .05) ':' else if (y < 0) '/' else '\'
+                            if (lit < .05) ':' else if (y < 0) '/' else 92.toChar()
                         planet < .37 && lit > .13 && grain % 5 == 0 -> '+'
                         planet < .37 && lit > -.03 && grain % 4 == 0 -> ':'
                         planet < .37 && grain % 9 == 0 -> '.'
