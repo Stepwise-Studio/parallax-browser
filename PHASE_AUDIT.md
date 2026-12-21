@@ -23,7 +23,7 @@ This is the current assessment against [PLAN.md](PLAN.md). [PROGRESS.md](PROGRES
 | Snapshots, horizontal cards and create/select/close | HorizontalPager with previews of live tabs | Phone pass including last-tab replacement. Evicted pages use text fallback |
 | Swipe up and sideways | Direction and threshold checks | Phone pass at boundaries and on short gestures |
 | Copy, paste, paste and go | Explicit clipboard menu | Phone pass |
-| Collapse and refresh | Scroll listener and swipe refresh | Phone pass, UUID changed |
+| Collapse and refresh | Directional scroll state removes or restores all three toolbar controls; swipe refresh unchanged | Floating controls and restored address/IME/tab swipe verified on Android 14 emulator. Earlier phone check confirmed refresh, UUID changed |
 | Motion, rotation and navigation | Compose animation scale, rotation config, Back | Phone pass including 0x and edge swipe |
 | Screen reader and large text | Labels, focus and adaptive prompt | Partial, TalkBack focus and 180% text seen, spoken output not audited |
 | Toolbar reliability | Fullscreen exit and blank editor reset | Partial, original intermittent issue not reproducible. Recovery test passed |

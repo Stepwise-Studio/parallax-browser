@@ -11,7 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -473,11 +472,11 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
         if (!privateSession && page.library.prefs.collectAsState().value["Google suggestions"] == "On") Suggestions(draft.text,modifier,::submit)
     }
     BackHandler(editing) { cancel() }
-    // At the end of a scrollable document, do not cover its last links.
-    if (page.atDocumentEnd && !editing && !menu && !clipboardMenu && page.progress == 100) return
-    val collapsed = page.compact && !editing && page.progress == 100
-    val gap by animateDpAsState(if (collapsed) 0.dp else 12.dp, tween(160), label = "Toolbar spacing")
-    Row(modifier.padding(horizontal = 12.dp, vertical = gap), verticalAlignment = Alignment.CenterVertically,
+    // Keep active input and menus available. When hidden, no floating hit targets cover the page.
+    val hide = page.address.isNotEmpty() && (page.compact || page.atDocumentEnd) &&
+        !editing && !menu && !clipboardMenu && page.progress == 100
+    if (hide) return
+    Row(modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FrostControl(if (editing) null else frost, Modifier.weight(1f)) {
             Box(contentAlignment = Alignment.Center) {
@@ -511,7 +510,8 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                             submit(draft.text)
                         }))
                 } else {
-                    Box(Modifier.fillMaxWidth().height(if (collapsed) 48.dp else 52.dp).addressSwipes(showTabs, switchTab)
+                    Box(Modifier.fillMaxWidth().height(52.dp).testTag("browser-address")
+                        .addressSwipes(showTabs, switchTab)
                         .combinedClickable(onClickLabel = "Edit address", role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Address options",
                             onLongClick = { clipboardMenu = true }, onClick = {
                         page.compact = false
@@ -547,10 +547,10 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
             }
         }
-        if (!editing && !collapsed) FrostControl(frost, Modifier.size(52.dp)) {
+        if (!editing) FrostControl(frost, Modifier.size(52.dp)) {
             IconButton(newTab) { Icon(Icons.Default.Add, "New tab") }
         }
-        if (!collapsed) Box {
+        Box {
             FrostControl(if (editing) null else frost, Modifier.size(52.dp)) {
                 IconButton({
                 if (editing) cancel() else if (page.progress < 100) {

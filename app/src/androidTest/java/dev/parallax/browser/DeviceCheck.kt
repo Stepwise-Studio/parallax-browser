@@ -27,6 +27,7 @@ class DeviceCheck {
         val url = "https://device.test/$path"
         waitUntil(10000) { activity.integration.current != null }
         val page = activity.integration.current!!
+        val finished = java.util.concurrent.atomic.AtomicBoolean()
         instrumentation.runOnMainSync {
             val original = page.web.webViewClient
             page.web.webViewClient = object : WebViewClient() {
@@ -35,11 +36,18 @@ class DeviceCheck {
                         ("<!doctype html><meta name=viewport content='width=device-width'><title>Ready</title>"+html).byteInputStream())
                     else original.shouldInterceptRequest(v,req)
                 override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail) = original.onRenderProcessGone(v,detail)
-                override fun onPageFinished(v: WebView,url:String?) = original.onPageFinished(v,url)
+                override fun onPageStarted(v: WebView, url: String?, icon: android.graphics.Bitmap?) =
+                    original.onPageStarted(v, url, icon)
+                override fun onPageFinished(v: WebView, u: String?) {
+                    original.onPageFinished(v, u)
+                    if (u == url) finished.set(true)
+                }
             }
             page.open(url)
         }
-        waitUntil(10000){page.title=="Ready" && page.address==url}
+        waitUntil(10000) {
+            finished.get() && page.title == "Ready" && page.address == url && page.web.scrollY == 0
+        }
         instrumentation.waitForIdleSync()
         return page
     }
@@ -65,6 +73,8 @@ class DeviceCheck {
                 page.web.evaluateJavascript("window.scrollTo(0, document.scrollingElement.scrollHeight)", null)
             }
             waitUntil(5000) { page.atDocumentEnd }
+            assertTrue("Floating toolbar still covers the document end",
+                device.wait(Until.gone(By.desc("Page actions")), 5000))
             val tapResult = java.util.concurrent.ArrayBlockingQueue<android.graphics.Point>(1)
             instrumentation.runOnMainSync {
                 val location = IntArray(2)
