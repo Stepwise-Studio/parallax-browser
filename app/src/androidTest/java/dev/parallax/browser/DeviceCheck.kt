@@ -55,7 +55,7 @@ class DeviceCheck {
                 val webBounds = android.graphics.Rect()
                 assertTrue(page.web.getGlobalVisibleRect(webBounds))
                 assertTrue("Web content stops above chrome", webBounds.bottom > chromeBottom)
-                page.web.evaluateJavascript("window.scrollTo(0, document.documentElement.scrollHeight)", null)
+                page.web.evaluateJavascript("window.scrollTo(0, document.scrollingElement.scrollHeight)", null)
             }
             waitUntil(5000) { page.atDocumentEnd }
             val tapResult = java.util.concurrent.ArrayBlockingQueue<android.graphics.Point>(1)

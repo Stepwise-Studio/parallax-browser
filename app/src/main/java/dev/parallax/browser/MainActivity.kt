@@ -87,6 +87,14 @@ open class MainActivity : ComponentActivity() {
     }
 }
 
+private class BrowserWebView(context: Context) : WebView(context) {
+    // WebView's logical scroll range can be a few pixels beyond the final CSS position.
+    fun nearVerticalEnd(): Boolean {
+        val remaining = computeVerticalScrollRange() - computeVerticalScrollExtent() - computeVerticalScrollOffset()
+        return scrollY > 0 && (!canScrollVertically(1) || remaining <= 3 * resources.displayMetrics.density)
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 class Page(private val context: Context, val library: Library, val initial: Tab = Tab()) {
     @Volatile var site = android.net.Uri.parse(initial.url).host.orEmpty()
@@ -156,11 +164,12 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
     }
 
     var webDark = false
-    private fun create() = WebView(themedContext(context, webDark)).apply {
+    private fun create() = BrowserWebView(themedContext(context, webDark)).apply {
         var anchor = 0
-        setOnScrollChangeListener { v, _, y, _, previous ->
+        setOnScrollChangeListener { _, _, y, _, previous ->
             scrollOffset = y
-            atDocumentEnd = y > 0 && !v.canScrollVertically(1)
+            atDocumentEnd = nearVerticalEnd()
+            post { if (live === this) atDocumentEnd = nearVerticalEnd() }
             val distance = 32 * resources.displayMetrics.density
             if (y <= 0 || y < anchor - distance) compact = false
             else if (y > anchor + distance) compact = true
