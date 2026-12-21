@@ -23,7 +23,8 @@ class DeviceCheck {
         }
         fail("Timed out")
     }
-    private fun fixture(html:String): Page {
+    private fun fixture(html:String, path: String = ""): Page {
+        val url = "https://device.test/$path"
         waitUntil(10000) { activity.integration.current != null }
         val page = activity.integration.current!!
         instrumentation.runOnMainSync {
@@ -36,9 +37,9 @@ class DeviceCheck {
                 override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail) = original.onRenderProcessGone(v,detail)
                 override fun onPageFinished(v: WebView,url:String?) = original.onPageFinished(v,url)
             }
-            page.open("https://device.test/")
+            page.open(url)
         }
-        waitUntil(10000){page.title=="Ready" && page.address=="https://device.test/"}
+        waitUntil(10000){page.title=="Ready" && page.address==url}
         instrumentation.waitForIdleSync()
         return page
     }
@@ -48,14 +49,19 @@ class DeviceCheck {
                 <main style="display:block;min-height:2600px">Top of page</main>
                 <a id="last" href="#last" onclick="event.preventDefault();document.title='Final link tapped'"
                     style="display:block;padding:8px;line-height:26px;color:$text">Last test link</a>
-            </body>""")
-            val menu = requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
-            val chromeBottom = menu.visibleBounds.bottom
-            waitUntil(5000) { page.web.canScrollVertically(1) }
+            </body>""", path = if (background == "#f5fcff") "chrome-light" else "chrome-dark")
+            waitUntil(5000) { page.progress == 100 && page.web.canScrollVertically(1) }
             instrumentation.runOnMainSync {
                 val webBounds = android.graphics.Rect()
+                val decor = activity.window.decorView
+                val windowBounds = android.graphics.Rect()
+                val safeBottom = androidx.core.view.ViewCompat.getRootWindowInsets(decor)?.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout())?.bottom ?: 0
                 assertTrue(page.web.getGlobalVisibleRect(webBounds))
-                assertTrue("Web content stops above chrome", webBounds.bottom > chromeBottom)
+                assertTrue(decor.getGlobalVisibleRect(windowBounds))
+                assertEquals("Web content must reach the bottom safe edge", windowBounds.bottom - safeBottom,
+                    webBounds.bottom)
                 page.web.evaluateJavascript("window.scrollTo(0, document.scrollingElement.scrollHeight)", null)
             }
             waitUntil(5000) { page.atDocumentEnd }
@@ -79,7 +85,7 @@ class DeviceCheck {
             assertTrue("Could not tap last link on $background", device.click(tap.x, tap.y))
             waitUntil(5000) { page.title == "Final link tapped" }
             instrumentation.runOnMainSync { page.web.scrollTo(0, 0) }
-            assertNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
+            assertTrue(device.wait(Until.hasObject(By.desc("Page actions")), 5000))
         }
     }
 
