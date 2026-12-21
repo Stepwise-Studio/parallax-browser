@@ -2,7 +2,7 @@
 
 Recorded from the phone review. Work through one item at a time. Update [PROGRESS.md](PROGRESS.md) with what changed and what passed in JVM tests or in the disposable Android emulator; record real-device-only checks as pending before moving on. Keep [PHASE_AUDIT.md](PHASE_AUDIT.md) aligned with the current design.
 
-1. [ ] **Remove the bottom backing strip.** Let page content reach behind the floating address field, plus and three-dot controls. The shared container must be transparent, with frost on each control. Check light and dark pages for a hard horizontal edge and make sure the final webpage link remains tappable.
+1. [x] **Remove the bottom backing strip.** Let page content reach behind the floating address field, plus and three-dot controls. The shared container must be transparent, with frost on each control. Check light and dark pages for a hard horizontal edge and make sure the final webpage link remains tappable.
 2. [ ] **Hide the whole toolbar on scroll.** Collapse the address field along with the plus and menu. Restore all three on reverse scroll or return to the top. Verify search, keyboard, tab gestures and accessibility after the controls reappear.
 3. [ ] **Make the top edge continuous.** Render content behind the transparent Android status bar. Keep clock and system icons readable across light and dark pages. Check portrait, landscape and cutouts.
 4. [ ] **Replace the current icons with Hugeicons.** Verify the source and licence, use the same stroke weight throughout and preserve touch targets and accessibility labels.

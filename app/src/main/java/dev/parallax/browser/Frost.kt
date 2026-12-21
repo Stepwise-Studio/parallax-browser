@@ -61,10 +61,8 @@ internal fun rememberFrost(page: Page, enabled: Boolean): FrostSample? {
         }
         val location = IntArray(2)
         view.getLocationInWindow(location)
-        // Use the nearest visible strip and keep the last page link above the toolbar.
-        val toolbarInset = if (page.compact && page.progress == 100) 48 else 76
-        val inset = (toolbarInset * view.resources.displayMetrics.density).toInt()
-        sample = FrostSample(bmp.asImageBitmap(), IntOffset(location[0], location[1] + top + inset),
+        // Web content now fills the viewport underneath the floating controls.
+        sample = FrostSample(bmp.asImageBitmap(), IntOffset(location[0], location[1] + top),
             IntSize(view.width, height))
     }
     return sample

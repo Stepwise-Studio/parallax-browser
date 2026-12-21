@@ -87,6 +87,14 @@ open class MainActivity : ComponentActivity() {
     }
 }
 
+private class BrowserWebView(context: Context) : WebView(context) {
+    // WebView's logical scroll range can be a few pixels beyond the final CSS position.
+    fun nearVerticalEnd(): Boolean {
+        val remaining = computeVerticalScrollRange() - computeVerticalScrollExtent() - computeVerticalScrollOffset()
+        return scrollY > 0 && (!canScrollVertically(1) || remaining <= 3 * resources.displayMetrics.density)
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 class Page(private val context: Context, val library: Library, val initial: Tab = Tab()) {
     @Volatile var site = android.net.Uri.parse(initial.url).host.orEmpty()
@@ -128,6 +136,7 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
     fun open(url: String) {
         rendererLost = false
         val view = web
+        atDocumentEnd = false
         address = url
         view.loadUrl(url)
     }
@@ -137,6 +146,8 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
     var progress by mutableIntStateOf(100)
     var scrollOffset by mutableIntStateOf(0)
     var compact by mutableStateOf(false)
+    var atDocumentEnd by mutableStateOf(false)
+        private set
     var stopped by mutableStateOf(false)
     var back by mutableStateOf(false)
     var forward by mutableStateOf(false)
@@ -153,10 +164,12 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
     }
 
     var webDark = false
-    private fun create() = WebView(themedContext(context, webDark)).apply {
+    private fun create() = BrowserWebView(themedContext(context, webDark)).apply {
         var anchor = 0
         setOnScrollChangeListener { _, _, y, _, previous ->
             scrollOffset = y
+            atDocumentEnd = nearVerticalEnd()
+            post { if (live === this) atDocumentEnd = nearVerticalEnd() }
             val distance = 32 * resources.displayMetrics.density
             if (y <= 0 || y < anchor - distance) compact = false
             else if (y > anchor + distance) compact = true
@@ -195,6 +208,7 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
                 view.configureDarkening(library.prefs.value, android.net.Uri.parse(url.orEmpty()).host)
                 stopped = false
                 compact = false
+                atDocumentEnd = false
                 anchor = 0
             }
             override fun onReceivedSslError(
@@ -459,6 +473,8 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
         if (!privateSession && page.library.prefs.collectAsState().value["Google suggestions"] == "On") Suggestions(draft.text,modifier,::submit)
     }
     BackHandler(editing) { cancel() }
+    // At the end of a scrollable document, do not cover its last links.
+    if (page.atDocumentEnd && !editing && !menu && !clipboardMenu && page.progress == 100) return
     val collapsed = page.compact && !editing && page.progress == 100
     val gap by animateDpAsState(if (collapsed) 0.dp else 12.dp, tween(160), label = "Toolbar spacing")
     Row(modifier.padding(horizontal = 12.dp, vertical = gap), verticalAlignment = Alignment.CenterVertically,
@@ -555,8 +571,6 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
 
 @Composable
 private fun WebContent(page: Page) {
-    val inset by animateDpAsState(if (page.compact && page.progress == 100) 48.dp else 76.dp,
-        tween(160), label = "Page inset")
     AndroidView(factory = {
         (page.web.parent as? android.view.ViewGroup)?.removeView(page.web)
         androidx.swiperefreshlayout.widget.SwipeRefreshLayout(it).apply {
@@ -566,7 +580,7 @@ private fun WebContent(page: Page) {
                 page.web.reload()
             }
         }
-    }, modifier = Modifier.fillMaxSize().padding(bottom = inset))
+    }, modifier = Modifier.fillMaxSize())
 }
 
 private fun Modifier.addressSwipes(showTabs: () -> Unit, switchTab: (Int) -> Unit) = pointerInput(showTabs, switchTab) {
