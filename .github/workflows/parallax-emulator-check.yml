@@ -1,0 +1,57 @@
+name: Disposable Parallax emulator check
+on:
+  push:
+    branches: ['qa/1-transparent-bottom-controls']
+permissions:
+  contents: read
+jobs:
+  issue-1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch the exact public revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init
+          git remote add origin https://github.com/Stepwise-Studio/parallax-browser.git
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build and verify app and test APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "system-images;android-34;google_apis;x86_64"
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+      - name: Run the scroll and final-link regression on a clean emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          SDK="$ANDROID_HOME"
+          adb="$SDK/platform-tools/adb"
+          device() { "$adb" -s emulator-5560 "$@"; }
+          printf 'no\n' | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd --name ParallaxCI34 --package "system-images;android-34;google_apis;x86_64" --device "pixel_5"
+          "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5560 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'device emu kill >/dev/null 2>&1 || kill "$emu_pid" >/dev/null 2>&1 || true' EXIT
+          timeout 120 "$adb" -s emulator-5560 wait-for-device
+          for n in $(seq 1 60); do
+            if [ "$(device shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            kill -0 "$emu_pid" || { tail -80 "$RUNNER_TEMP/parallax-emulator.log"; exit 1; }
+            sleep 2
+          done
+          test "$(device shell getprop sys.boot_completed | tr -d '\r')" = 1
+          device shell input keyevent 82
+          for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+            device shell settings put global "$key" 0
+          done
+          test "$(device emu avd name | head -1 | tr -d '\r')" = ParallaxCI34
+          device install app/build/outputs/apk/debug/app-debug.apk
+          device install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          result=$(device shell am instrument -w -e class 'dev.parallax.browser.DeviceCheck#transparentBottomChromeAndLastLink' dev.parallax.browser.test/androidx.test.runner.AndroidJUnitRunner)
+          printf '%s\n' "$result"
+          grep -q 'OK (1 test)' <<<"$result"
