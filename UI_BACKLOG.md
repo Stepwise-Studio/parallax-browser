@@ -1,0 +1,15 @@
+# Parallax UI follow-up
+
+Recorded from the phone review. Work through one item at a time. Update [PROGRESS.md](PROGRESS.md) with what changed and what passed in JVM tests or in the disposable Android emulator; record real-device-only checks as pending before moving on. Keep [PHASE_AUDIT.md](PHASE_AUDIT.md) aligned with the current design.
+
+1. [ ] **Remove the bottom backing strip.** Let page content reach behind the floating address field, plus and three-dot controls. The shared container must be transparent, with frost on each control. Check light and dark pages for a hard horizontal edge and make sure the final webpage link remains tappable.
+2. [ ] **Hide the whole toolbar on scroll.** Collapse the address field along with the plus and menu. Restore all three on reverse scroll or return to the top. Verify search, keyboard, tab gestures and accessibility after the controls reappear.
+3. [ ] **Make the top edge continuous.** Render content behind the transparent Android status bar. Keep clock and system icons readable across light and dark pages. Check portrait, landscape and cutouts.
+4. [ ] **Replace the current icons with Hugeicons.** Verify the source and licence, use the same stroke weight throughout and preserve touch targets and accessibility labels.
+5. [ ] **Refine selection colours.** Use a slightly more vibrant blue for selected text with a darker, subtle blue highlight. Check the entire selection, cursor, handles and legibility in both themes.
+6. [ ] **Redesign Settings.** Give it a dedicated, readable layout with grouped navigation, clear current values and controls that show their state. Preserve all existing settings and check that changes persist.
+7. [ ] **Redesign new-tab search.** Research the Arc Search mobile interaction when implementation starts. The plus should open a bottom drawer with a focused input and an eye icon at its right edge. The closed eye selects private browsing. Give Parallax its own visual treatment. Verify dismissal, keyboard behavior, TalkBack labels and that private input and navigation stay out of normal history and suggestions.
+8. [ ] **Build a better History screen.** Provide a dedicated browsing history view with date groups, search, reopen and deletion. Check empty states and verify private visits stay excluded.
+9. [ ] **Improve password management and viewing.** Determine what Android Autofill and credential providers expose. Scope a password manager and authenticated viewer with a clear storage and access model. Test with dummy accounts before using real credentials.
+10. [ ] **Rework recent tab cards.** Remove the visible close X. Swipe a card up to close it and allow left/right reordering while preserving ordinary horizontal browsing. Check tab order after restart and provide accessible close and reorder actions.
+11. [ ] **Create original ASCII art for the home screen.** Add subtle animation that pauses offscreen and has a still state when system animations are disabled. Check that the artwork fits smaller screens and leaves search and favourites usable.

@@ -1,0 +1,588 @@
+package dev.parallax.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import android.os.Bundle
+import android.webkit.*
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.*
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+
+open class MainActivity : ComponentActivity() {
+    val integration = Integration(this)
+    override fun onResume() {
+        super.onResume()
+        (application as BrowserApp).cleanAbandonedSessions()
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+    private fun receive(intent: android.content.Intent) {
+        if (!privateSession && intent.action == android.content.Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            if (uri.scheme in setOf("http","https") && uri.host != null && uri.userInfo == null)
+                integration.incoming = destination(uri.toString())
+        }
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receive(intent)
+        Filters.refresh(applicationContext)
+        enableEdgeToEdge()
+        setContent {
+            val preferences by Library.get(this).prefs.collectAsState()
+            val dark = darkMode(preferences["Appearance"], isSystemInDarkTheme())
+            SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            MaterialTheme(colorScheme = if (dark) night else day) {
+                val accent = MaterialTheme.colorScheme.primary
+                CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(accent, accent.copy(alpha = .19f))) {
+                    Browser(lifecycle)
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+class Page(private val context: Context, val library: Library, val initial: Tab = Tab()) {
+    @Volatile var site = android.net.Uri.parse(initial.url).host.orEmpty()
+    fun filtering() = library.prefs.value["Blocking"] != "Off" &&
+        library.prefs.value["Block on $site"] != "Off"
+    var rendererLost by mutableStateOf(false)
+    var touched by mutableLongStateOf(initial.touched)
+    fun snapshot(active: Boolean, index: Int) = Tab(id, address, title, active, touched, index)
+    val integration = (context as MainActivity).integration
+    var icon by mutableStateOf<android.graphics.Bitmap?>(null)
+    var desktop by mutableStateOf(false)
+    private var defaultAgent = ""
+    fun toggleDesktop() {
+        desktop = !desktop
+        web.settings.apply {
+            userAgentString = if (desktop) defaultAgent.replace(Regex("\\(Linux[^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile","") else defaultAgent
+            useWideViewPort = desktop
+            loadWithOverviewMode = desktop
+        }
+        web.reload()
+    }
+    fun progressChanged(view: WebView, value: Int) {
+        progress = if (stopped) 100 else value
+        sync(view)
+    }
+    var live: WebView? = null
+        private set
+    fun release() {
+        live?.apply {
+            (parent as? android.view.ViewGroup)?.removeView(this)
+            webChromeClient = null
+            webViewClient = WebViewClient()
+            destroy()
+        }
+        live = null
+        back = false
+        forward = false
+    }
+    fun open(url: String) {
+        rendererLost = false
+        val view = web
+        address = url
+        view.loadUrl(url)
+    }
+    val id = initial.id
+    var address by mutableStateOf(initial.url)
+    var title by mutableStateOf(initial.title)
+    var progress by mutableIntStateOf(100)
+    var scrollOffset by mutableIntStateOf(0)
+    var compact by mutableStateOf(false)
+    var stopped by mutableStateOf(false)
+    var back by mutableStateOf(false)
+    var forward by mutableStateOf(false)
+
+    private fun sync(view: WebView) {
+        view.url?.takeIf { it.startsWith("https://") }?.let { address = it }
+        back = view.canGoBack()
+        forward = view.canGoForward()
+    }
+
+    val web: WebView get() = live ?: create().also {
+        live = it
+        if (address.isNotEmpty()) it.loadUrl(address)
+    }
+
+    var webDark = false
+    private fun create() = WebView(themedContext(context, webDark)).apply {
+        var anchor = 0
+        setOnScrollChangeListener { _, _, y, _, previous ->
+            scrollOffset = y
+            val distance = 32 * resources.displayMetrics.density
+            if (y <= 0 || y < anchor - distance) compact = false
+            else if (y > anchor + distance) compact = true
+            anchor = if (compact) maxOf(y, previous, anchor) else minOf(y, previous, anchor)
+        }
+        if (privateSession) {
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
+        settings.apply {
+            safeBrowsingEnabled = true
+            defaultAgent = userAgentString
+            setSupportMultipleWindows(true)
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            builtInZoomControls = true
+            displayZoomControls = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view === live) {
+                    if (integration.current === this@Page) integration.exitVideo()
+                    rendererLost = true
+                    this@Page.progress = 100
+                    release()
+                }
+                return true
+            }
+            override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
+                val nextSite = android.net.Uri.parse(url.orEmpty()).host.orEmpty()
+                if (site != nextSite) this@Page.icon = null
+                site = nextSite
+                view.configureDarkening(library.prefs.value, android.net.Uri.parse(url.orEmpty()).host)
+                stopped = false
+                compact = false
+                anchor = 0
+            }
+            override fun onReceivedSslError(
+                view: WebView, handler: SslErrorHandler, error: android.net.http.SslError
+            ) {
+                handler.cancel()
+                val host = android.net.Uri.parse(error.url).host ?: "this site"
+                android.widget.Toast.makeText(view.context,
+                    "Connection blocked. Could not verify the certificate for $host.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                if (error.url == address || error.url == view.url) {
+                    stopped = true
+                    this@Page.progress = 100
+                    sync(view)
+                }
+            }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val host = request.url.host ?: return null
+                if (!request.isForMainFrame && filtering() && host != site && Filters.rules.blocked(host, site)) {
+                    return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(byteArrayOf()))
+                }
+                return null
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.scheme == "https" && request.url.userInfo == null) return false
+                if (request.isForMainFrame && request.hasGesture()) integration.external(this@Page, request.url)
+                return true
+            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, reload: Boolean) = sync(view)
+            override fun onPageFinished(view: WebView, url: String?) {
+                sync(view)
+                if (url == address && filtering()) {
+                    // Only simple class and ID selectors survive parsing.
+                    val css = Filters.rules.selectors.joinToString(",") + "{display:none!important}"
+                    view.evaluateJavascript("(()=>{const s=document.createElement('style');s.textContent='$css';document.head?.append(s)})()",null)
+                }
+                if (url == address && !stopped) library.save(Link("History", address, view.title.orEmpty()))
+            }
+        }
+        webChromeClient = integration.chrome(this@Page)
+        setDownloadListener { url, _, disposition, type, _ ->
+            integration.download(this@Page,url,disposition,type)
+        }
+    }
+}
+
+@Composable
+fun Browser(lifecycle: Lifecycle) {
+    val context = LocalContext.current
+    val library = remember { Library.get(context) }
+    val prefs by library.prefs.collectAsState()
+    val webDark = darkMode(prefs["Websites"], isSystemInDarkTheme())
+    val restored by produceState<List<Tab>?>(null) { value = library.restore() }
+    val saved = restored ?: return
+    val pages = remember { saved.map { Page(context, library, it) }.toMutableStateList() }
+    var page by remember { mutableStateOf(pages.find { it.initial.active } ?: pages.first()) }
+    val bridge = (context as MainActivity).integration
+    SideEffect { bridge.current = page }
+    var overview by remember { mutableStateOf(false) }
+    LaunchedEffect(bridge.incoming, bridge.popup) {
+        val url = bridge.incoming ?: bridge.popup ?: return@LaunchedEffect
+        bridge.exitVideo()
+        if (bridge.incoming != null) bridge.incoming = null else bridge.popup = null
+        if (page.address.isNotEmpty()) {
+            page = Page(context, library)
+            pages.add(page)
+        }
+        overview = false
+        page.open(url)
+    }
+    LaunchedEffect(page) {
+        page.touched = System.currentTimeMillis()
+        pages.filter { it != page && it.live != null }.sortedByDescending { it.touched }
+            .drop(3).forEach { it.release() }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { pages.mapIndexed { i, tab -> tab.snapshot(tab == page, i) } }
+            .collect { library.persist(it) }
+    }
+    DisposableEffect(Unit) {
+        val trim = object : android.content.ComponentCallbacks2 {
+            override fun onConfigurationChanged(c: android.content.res.Configuration) = Unit
+            override fun onLowMemory() = onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            override fun onTrimMemory(level: Int) {
+                if (level >= 10) pages.filter { it !== page }.forEach { it.release() }
+            }
+        }
+        context.registerComponentCallbacks(trim)
+        onDispose {
+            context.unregisterComponentCallbacks(trim)
+            pages.forEach { it.release() }
+        }
+    }
+    BackHandler(overview || page.back) {
+        if (overview) overview = false else page.web.goBack()
+    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
+        if (overview) {
+            Cards(pages, page, select = {
+                page = it
+                overview = false
+            }, add = {
+                page = Page(context, library)
+                pages.add(page)
+                overview = false
+            }, close = { removed ->
+                val index = pages.indexOf(removed)
+                pages.remove(removed)
+                if (pages.isEmpty()) pages.add(Page(context, library))
+                if (page == removed) page = pages[index.coerceAtMost(pages.lastIndex)]
+                removed.release()
+                if (pages.size == 1 && page.address.isBlank()) overview = false
+            })
+        } else if (page.rendererLost) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("This page stopped responding",color=MaterialTheme.colorScheme.onBackground)
+                Button({ page.rendererLost = false }) { Text("Reload page") }
+                TextButton({ overview = true }) { Text("Show tabs") }
+            }
+        } else key(page, webDark) {
+            if (page.webDark != webDark) {
+                page.release()
+                page.webDark = webDark
+            }
+            LaunchedEffect(prefs, page.address) {
+                page.web.configureDarkening(prefs, android.net.Uri.parse(page.address).host)
+            }
+            DisposableEffect(page, lifecycle) {
+                val current = page
+                val web = current.web
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> web.onResume()
+                        Lifecycle.Event.ON_PAUSE -> web.onPause()
+                        else -> return@LifecycleEventObserver
+                    }
+                    if (web.context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        android.util.Log.d("ParallaxLifecycle", "WebView $event")
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycle.removeObserver(observer)
+                    if (current.live === web) web.onPause()
+                }
+            }
+            val frost = rememberFrost(page, page.address.isNotEmpty() && !privateSession)
+            if (page.address.isEmpty()) {
+                StartPage(page)
+            } else {
+                WebContent(page)
+            }
+            key(page.address.isEmpty()) {
+                Bar(page, Modifier.align(Alignment.BottomCenter), frost,
+                    showTabs = { overview = true },
+                    newTab = { page = Page(context, library).also { pages.add(it) } },
+                    switchTab = { step ->
+                        pages.getOrNull(pages.indexOf(page) + step)?.let { page = it }
+                    })
+            }
+        }
+    }
+    bridge.fullscreen?.let { video ->
+        BackHandler { bridge.exitVideo() }
+        AndroidView({ video }, Modifier.fillMaxSize().background(Color.Black))
+    }
+}
+
+@Composable
+private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
+                  add: () -> Unit, close: (Page) -> Unit) {
+    val pager = rememberPagerState(initialPage = pages.indexOf(selected)) { pages.size }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val scale by animateFloatAsState(if (entered) 1f else .94f, tween(180), label = "Tab overview")
+    Column(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Tabs · ${pages.size}", Modifier.padding(24.dp), MaterialTheme.colorScheme.onBackground)
+        HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 36.dp),
+            pageSpacing = 14.dp, key = { pages[it].id }) { index ->
+            val tab = pages[index]
+            val preview = remember(tab) {
+                val view = tab.live
+                if (privateSession || view == null || view.width < 3 || view.height < 3 || tab.address.isEmpty()) null else {
+                    val bitmap = android.graphics.Bitmap.createBitmap(view.width / 3, view.height / 3,
+                        android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(bitmap)
+                    canvas.scale(1f / 3, 1f / 3)
+                    canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+                    view.draw(canvas)
+                    bitmap.asImageBitmap()
+                }
+            }
+            Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        tab.icon?.let { Image(it.asImageBitmap(),null,Modifier.padding(start=12.dp).size(20.dp)) }
+                        Text(tab.title.ifBlank { "New tab" }, Modifier.weight(1f).padding(start = 18.dp), maxLines = 1)
+                        IconButton({ close(tab) }) { Icon(Icons.Default.Close, "Close " + tab.title.ifBlank { "new tab" }) }
+                    }
+                    Box(Modifier.fillMaxSize().clickable(onClickLabel = "Open tab") { select(tab) }, contentAlignment = Alignment.Center) {
+                        if (preview != null) Image(preview, tab.title.ifBlank { "Page preview" }, Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                        else Text(android.net.Uri.parse(tab.address).host ?: "Parallax")
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            FilledTonalButton(add) { Text("+  New tab") }
+            TextButton({ select(pages[pager.currentPage.coerceAtMost(pages.lastIndex)]) }) { Text("Done") }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: () -> Unit, newTab: () -> Unit, switchTab: (Int) -> Unit) {
+    val prompt = if (privateSession) "Private search" else if (LocalDensity.current.fontScale > 1.25f) "Search" else "Search or enter address"
+    val accent = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
+    var menu by remember { mutableStateOf(false) }
+    var clipboardMenu by remember { mutableStateOf(false) }
+    val clipboard = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    val focus = LocalFocusManager.current
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(TextFieldValue()) }
+    var invalid by remember { mutableStateOf(false) }
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun cancel() {
+        editing = false
+        focus.clearFocus()
+    }
+    fun submit(value: String) {
+        val target = destination(value, engines[page.library.prefs.value["Engine"]] ?: engines.getValue("Google"))
+        if (target == null) {
+            invalid = true
+            editing = true
+        } else {
+            page.open(target)
+            cancel()
+        }
+    }
+    fun paste(go: Boolean) {
+        clipboardMenu = false
+        val value = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        draft = TextFieldValue(value, TextRange(value.length))
+        invalid = false
+        if (go && value.isNotBlank()) submit(value) else editing = true
+    }
+    if (editing) {
+        val ime = WindowInsets.ime
+        val density = LocalDensity.current
+        LaunchedEffect(Unit) {
+            var shown = false
+            snapshotFlow { ime.getBottom(density) }.collect { height ->
+                if (height > 0) shown = true else if (shown) cancel()
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f))
+            .clickable(onClickLabel = "Dismiss address editor") { cancel() })
+        if (!privateSession && page.library.prefs.collectAsState().value["Google suggestions"] == "On") Suggestions(draft.text,modifier,::submit)
+    }
+    BackHandler(editing) { cancel() }
+    val collapsed = page.compact && !editing && page.progress == 100
+    val gap by animateDpAsState(if (collapsed) 0.dp else 12.dp, tween(160), label = "Toolbar spacing")
+    Row(modifier.padding(horizontal = 12.dp, vertical = gap), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FrostControl(if (editing) null else frost, Modifier.weight(1f)) {
+            Box(contentAlignment = Alignment.Center) {
+                if (editing) {
+                    LaunchedEffect(Unit) { requester.requestFocus() }
+                    TextField(draft, { draft = it; invalid = false },
+                        Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "Search or enter address" },
+                        singleLine = true, isError = invalid,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            errorContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            errorIndicatorColor = Color.Transparent,
+                            selectionColors = TextSelectionColors(accent, accent.copy(alpha = .18f))
+                        ),
+                        visualTransformation = VisualTransformation { value ->
+                            val selection = draft.selection
+                            val highlighted = buildAnnotatedString {
+                                append(value)
+                                if (!selection.collapsed && selection.max <= value.length) {
+                                    addStyle(SpanStyle(color = accent), selection.min, selection.max)
+                                }
+                            }
+                            TransformedText(highlighted, OffsetMapping.Identity)
+                        },
+                        placeholder = { Text(prompt) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            submit(draft.text)
+                        }))
+                } else {
+                    Box(Modifier.fillMaxWidth().height(if (collapsed) 48.dp else 52.dp).addressSwipes(showTabs, switchTab)
+                        .combinedClickable(onClickLabel = "Edit address", role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Address options",
+                            onLongClick = { clipboardMenu = true }, onClick = {
+                        page.compact = false
+                        draft = TextFieldValue(page.address, TextRange(0, page.address.length))
+                        editing = true
+                    }).semantics {
+                            customActions = listOf(CustomAccessibilityAction("Show tabs") { showTabs(); true })
+                        }, contentAlignment = Alignment.CenterStart) {
+                        val host = displayHost(page.address) ?: prompt
+                        AndroidView(factory = { ctx ->
+                            android.widget.TextView(ctx).apply {
+                                setTextColor(ink.toArgb())
+                                textSize = 16f
+                                gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                                setSingleLine()
+                                ellipsize = android.text.TextUtils.TruncateAt.START
+                                isClickable = false
+                            }
+                        }, update = { it.text = host; it.setTextColor(ink.toArgb()) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
+
+                    }
+                }
+                DropdownMenu(clipboardMenu, { clipboardMenu = false }) {
+                    DropdownMenuItem({ Text("Copy address") }, {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Address", page.address))
+                        clipboardMenu = false
+                    }, enabled = page.address.isNotBlank())
+                    DropdownMenuItem({ Text("Paste") }, { paste(false) })
+                    DropdownMenuItem({ Text("Paste and go") }, { paste(true) })
+                }
+                if (page.progress < 100) LinearProgressIndicator({ page.progress / 100f },
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
+            }
+        }
+        if (!editing && !collapsed) FrostControl(frost, Modifier.size(52.dp)) {
+            IconButton(newTab) { Icon(Icons.Default.Add, "New tab") }
+        }
+        if (!collapsed) Box {
+            FrostControl(if (editing) null else frost, Modifier.size(52.dp)) {
+                IconButton({
+                if (editing) cancel() else if (page.progress < 100) {
+                    page.stopped = true
+                    page.web.stopLoading()
+                    page.progress = 100
+                } else menu = true
+            }) {
+                if (editing || page.progress < 100) Icon(Icons.Default.Close, if (editing) "Cancel editing" else "Stop loading")
+                else Icon(Icons.Default.MoreVert, "Page actions")
+            }
+            }
+            BrowserMenu(page, menu, showTabs) { menu = false }
+
+        }
+    }
+}
+
+@Composable
+private fun WebContent(page: Page) {
+    val inset by animateDpAsState(if (page.compact && page.progress == 100) 48.dp else 76.dp,
+        tween(160), label = "Page inset")
+    AndroidView(factory = {
+        (page.web.parent as? android.view.ViewGroup)?.removeView(page.web)
+        androidx.swiperefreshlayout.widget.SwipeRefreshLayout(it).apply {
+            addView(page.web)
+            setOnRefreshListener {
+                isRefreshing = false
+                page.web.reload()
+            }
+        }
+    }, modifier = Modifier.fillMaxSize().padding(bottom = inset))
+}
+
+private fun Modifier.addressSwipes(showTabs: () -> Unit, switchTab: (Int) -> Unit) = pointerInput(showTabs, switchTab) {
+    val threshold = 36.dp.toPx()
+    var travel = Offset.Zero
+    detectDragGestures(
+        onDragStart = { travel = Offset.Zero },
+        onDragEnd = {
+            when {
+                -travel.y >= threshold && -travel.y > abs(travel.x) -> showTabs()
+                abs(travel.x) >= threshold && abs(travel.x) > abs(travel.y) ->
+                    switchTab(if (travel.x < 0) 1 else -1)
+            }
+        }
+    ) { change, delta ->
+        change.consume()
+        travel += delta
+    }
+}

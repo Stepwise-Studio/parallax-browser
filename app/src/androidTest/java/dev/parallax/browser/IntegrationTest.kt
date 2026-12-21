@@ -1,0 +1,80 @@
+package dev.parallax.browser
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.*
+import org.junit.*
+import org.junit.Assert.*
+
+class IntegrationTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    @Test fun originsAndRole() {
+        val integration = ui.activity.integration
+        assertNull(integration.origin("intent://example.org"))
+        assertNull(integration.origin("https://good.example@other.example"))
+        assertNull(integration.origin("file:///test"))
+        assertEquals("https://example.org:8443",integration.origin("https://example.org:8443/page"))
+        ui.runOnIdle { integration.defaultBrowser() }
+        try { assertTrue(device.wait(Until.hasObject(By.textContains("Parallax")),5000)) }
+        finally { device.pressBack() }
+    }
+
+    @Test fun chooserAndDenials() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val previous = ui.activity.integration.current
+        ui.onNodeWithContentDescription("New tab").performClick()
+        ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== previous }
+        val page = ui.activity.integration.current!!
+        ui.runOnIdle {
+            val html =
+                """<meta name="viewport" content="width=device-width">
+                   <input type="file" aria-label="Pick">
+                   <button onclick="navigator.mediaDevices.getUserMedia({audio:true})">Microphone</button>
+                   <button onclick="navigator.geolocation.getCurrentPosition(()=>{})">Location</button>
+                   <button onclick="navigator.mediaDevices.getUserMedia({video:true})">Camera</button>
+                   <a href="tel:5550100">Telephone</a>
+                   <style>button,input,a{display:block;margin:10px;font-size:18px;height:50px}</style>"""
+            val client = page.web.webViewClient
+            page.web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
+                    android.webkit.WebResourceResponse("text/html","utf-8",html.byteInputStream())
+                override fun onRenderProcessGone(v: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail) = client.onRenderProcessGone(v,detail)
+                override fun onPageFinished(v: android.webkit.WebView, url: String?) = client.onPageFinished(v,url)
+                override fun shouldOverrideUrlLoading(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
+                    client.shouldOverrideUrlLoading(v,req)
+            }
+        }
+        device.click(540,2230)
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Search or enter address").performTextInput("fixture.test")
+        ui.onNodeWithContentDescription("Search or enter address").performImeAction()
+        ui.waitUntil(8000) { page.address == "https://fixture.test" || page.address == "https://fixture.test/" }
+        ui.waitForIdle()
+        fun button(name: String) = requireNotNull(device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile(name,java.util.regex.Pattern.CASE_INSENSITIVE))),5000)) { name }
+        button("Microphone")
+        device.waitForIdle()
+        device.click(145,186)
+        try {
+            assertTrue(device.wait(Until.hasObject(By.pkg("com.google.android.documentsui")),5000) ||
+                device.hasObject(By.pkg("com.android.documentsui")))
+        } finally { device.pressBack() }
+        device.waitForIdle()
+        ui.runOnIdle {
+            assertEquals("https://fixture.test/",page.address)
+            assertEquals(page.address,page.web.url)
+            assertSame(page,ui.activity.integration.current)
+        }
+        button("Microphone").click()
+        button("Cancel").click()
+        button("Camera").click()
+        button("Cancel").click()
+        button("Location").click()
+        button("Cancel").click()
+        button("Telephone").click()
+        button("Cancel").click()
+
+    }
+}

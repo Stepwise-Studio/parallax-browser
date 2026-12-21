@@ -1,0 +1,122 @@
+# Parallax progress
+
+2026-12-21 · Plan recorded in [PLAN.md](PLAN.md). Empty starting directory. SDK 36 and JDK 21 available. No attached device or configured AVD.
+
+- Phase 1 started. Added wrapper, app module, HTTPS navigation, input tests and bottom controls. First compile exposed mismatched Java/Kotlin targets, aligned to 17.
+- Testing changed to USB phone the test handset (API 37). Stopped emulator setup before launch. Use physical device only.
+
+- Phase 1 checkpoint. Three JVM tests passed. Debug APK installed and launched via USB. Typed example.org and verified rendered content. Low toolbar contrast and overlapping final link observed. Redirects, TLS error handling and forward navigation still need checks.
+- Phase 2 started. Added horizontal cards, tab creation and closing, menu navigation, white foreground and reserved toolbar space. Device test exposed WebView parent reuse crash. Added explicit detach before reattachment. Retest required.
+
+## Current checkpoint · 0.1 debug
+
+- [x] Build and JVM checks, run with `./gradlew testDebugUnitTest assembleDebug` (3 tests). Install via `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+- [x] Fixed a second WebView callback crash by mounting web content separately from the blank state. Changed pager keys to Bundle-compatible UUID strings.
+- [x] Latest APK tested on USB the test handset. Loaded example.org, inspected white controls, opened overview with rendered preview, created second tab, swiped both directions, selected original tab, scrolled to unobstructed final link, closed second and last tabs. Left app at clean start screen. Default browser unchanged.
+- [x] Phase 1 search results verified on the test handset. Entered “android webview documentation” in the bottom address bar and saw Google results headed by Android Developers’ WebView API reference.
+## Phase 1 · 15 of 15 phone checks passed across incremental builds on the test handset
+
+- [x] 1. Debug APK built, installed and launched.
+- [x] 2. Navigated to example.org.
+- [x] 3. Google search results verified above.
+- [x] 4. Address validation. javascript:void and file:///test both showed invalid input and kept the current page. Three JVM tests cover additional cases.
+- [x] 5. Rendered example.org and Google.
+- [x] 6. Example Domain card title and example.org toolbar host.
+- [x] 7. Loading progress. Observed partial progress bar and cancel button on delayed httpbin request.
+- [x] 8. Stop loading. Fixed stale loading state. Canceled an 8-second request and confirmed example.org and menu persisted beyond the delay.
+- [x] 9. Reload. Reload changed the httpbin UUID from 15bcb4ed to 632e161a.
+- [x] 10. Android back. System Back returned from httpbin to example.org.
+- [x] 11. Forward. Menu Forward restored the same UUID page.
+- [x] 12. Follow link. Learn more on example.org opened IANA Example Domains with www.iana.org in the toolbar.
+- [x] 13. Redirects. Two HTTP redirects over HTTPS landed on the httpbin GET endpoint.
+- [x] 14. TLS failure. USB test with a self-signed localhost certificate. Saw connection blocked warning and original example.org page. No trust changes.
+- [x] 15. Background lifecycle. Home and return logged WebView ON_PAUSE then ON_RESUME in PID 32094. Same e06dcd2c UUID remained visible.
+
+## Phase 2 · One-handed browsing
+
+Phone checklist complete across incremental builds. Final debug APK installed. Three JVM tests passed. Restored both original URLs, TalkBack off, font scale 1.0, portrait and animation settings restored. Clipboard test copied example.org. No audio capture or live webpage blur.
+
+- [x] Floating controls, keyboard search, preview cards, horizontal pager, create/select/close and last-tab behaviour verified in earlier the test handset checks.
+- [x] Swipe up on address bar for overview. the test handset opened Example Domain preview. Short drag stayed on page, tap selected URL and opened keyboard.
+- [x] Swipe sideways on address bar to change tabs. the test handset switched IANA to Example Domain and back. Extra swipes at both ends stayed put. Swipe up still opened overview.
+- [x] Long press to copy or paste. Copied example.org, pasted in blank tab without navigating, then Paste and go loaded it on the test handset.
+- [x] Collapse toolbar on scroll. Scrolled down IANA to compact host then reversed to restore controls on the test handset.
+- [x] Pull to refresh. Top-edge pull on the test handset changed httpbin UUID from a5de02e0 to 73ecbd9b.
+- [x] Keyboard dismissal and focus. Fixed lingering focus. Tap selected URL. Back and outside tap both restored toolbar without leaving example.org.
+- [x] Reduced motion and transition polish. Phone frame captures at 3x and 0x confirmed overview scale animation and immediate reduced-motion state. Restored setting.
+- [x] Rotation. Portrait to landscape and back kept UUID 509af001 and visible controls. Restored portrait.
+- [x] Android gesture navigation. Physical left-edge swipe returned from example.org to original UUID with system gesture mode 2.
+- [x] Screen reader. Verified labels with UIAutomator and TalkBack focus on tabs button and overview heading. Service disabled after test. Speech audio not captured.
+- [x] Large text. Retested at 180% after shortening clipped prompt. Search, count, cards and buttons fit. Restored 100%.
+- [x] Glass appearance and contrast. Visual check on dark start and light IANA pages, both toolbar sizes, page menu and 180% text. Shading and rim highlights only. Live blur evaluation remains Phase 4.
+
+## Later phases
+
+
+## Remaining work · emulator track
+
+Phone testing paused by request. All subsequent checks target Parallax34 on emulator-5560. No change to default browser, physical device or signing identity.
+- [x] 3. Core local data and restoration (emulator evidence below)
+- [x] 4. Appearance and site controls
+- [ ] 5. Filtering and private sessions implemented, wider site checks pending
+- [ ] 6. Android integration implemented, phone checks pending
+- [ ] 7. Reliability checks
+- [x] 8. Local reader verified. Other optional tools deferred.
+
+### Phase 3 build checkpoint
+Room and DataStore compiled. Tabs retain URLs, titles, ordering and selection. Inactive tabs older than 30 days move to Archive at launch. Four live WebViews maximum after selection settles. Favourites, bookmarks, history, gradient backgrounds and opt-in Google suggestions are available. URL restoration does not restore form data, navigation stacks or offline page bodies. JVM suite and both APK builds passed. Emulator image download in progress. Run scripts/emulator-check.sh only on the dedicated Parallax34 AVD.
+- Emulator Parallax34 successfully booted on Android 14 with WebView 113. Room transaction, history deletion, bookmark removal and engine selection instrumentation passed. Five local JVM checks passed. First restart script encountered a focused menu after simulated Enter, adjusted the harness to dismiss it before looking for the domain.
+- Phase 3 restart: after force-stop with emulator airplane mode enabled, example.org tab and Remove from Bookmarks action survived. Manual removal changed it back to Add to Bookmarks. The Python run was interrupted after restart, final checks were by screenshots. Airplane mode disabled. Session restore is URL based. Groups, pinning and Arc import are deferred ideas. Remote suggestion availability and eviction stress not verified.
+
+### Phase 4
+Bottom sheet, separate app and web System / Light / Dark, optional algorithmic darkening and per-host exception settings built. Android 14 instrumentation verified light and dark prefers-color-scheme and screenshots verified independent switching on example.org. Switching web theme reloads the active web view, losing form state. Chose shaded toolbar fallback. No live blur performance claim.
+
+### Phase 5
+- [x] Emulator filter update downloaded a 3.5 MB cache. Unit tests passed for domain boundaries, simple exceptions, constrained cosmetic selectors and invalid refresh data. Four-day refresh on normal launch. Uses only plain domain rules and up to 800 simple selectors. Complex exceptions, video ads and service-worker traffic are not covered. Optional annoyance and cookie banners deferred to limit breakage.
+- [x] Tested a temporary local HTTPS-origin fixture on emulator. Normal and private WebView cookie databases contained distinct sample values, and local storage showed distinct markers. Normal reload still saw normal values. Fixture source removed. Private activity runs in a dedicated process on Android 9+, with secure window, no tab previews, in-memory database and separate WebView directory. Private data can exist on disk during the session or after a crash until cleanup. Explicitly use End private session.
+- [ ] Full offline refresh, real-site blocking regressions, permission and phone verification remain.
+
+### Phase 6
+Compiled browser intents, share sheet, find text, desktop mode, DownloadManager, Android document selection, per-request media and coarse location prompts, external link confirmation, in-memory favicons, fullscreen view handling and user-gesture popup routing. On emulator, VIEW opened example.org in a new tab, Find reported two matches, Share opened Android chooser without sending and Desktop switched to Mobile option. Initial default-role request returned no chooser. Log showed missing caller, switched to Activity Result API. No browser role changed.
+- Default role chooser test now passes and Chrome retained role. Controlled Android test fixture exercised document picker cancellation plus microphone, camera, location and telephone confirmation denials. Picker test moved before dialog tests for reliable focus. Private process exit removed the isolated directory. Password manager, actual upload, media hardware and real-world site compatibility remain phone checks.
+- Download confirmation saved a 136-byte httpbin response as parallax-check.json in the test emulator. No physical phone changed.
+
+### Phase 7
+Safe Browsing setting and renderer termination/recreation passed in emulator instrumentation. Long hosts truncate at the start and retain port. Regression suite pending after picker timing fix. Real phone gate remains open.
+
+### Phase 8 · Local reader
+Reader extracts selectable text from article, main or body, limited to 80,000 characters. Verified on example.org with multiple scripts and right-to-left text. It is a plain text view. Translation, QR scanning, spaces, sync and AI remain optional and have not been added. No cloud services configured.
+
+### Regression checkpoint
+Debug APK built, eight JVM tests and six Android instrumentation tests passed together on Parallax34 including permission denials, picker, role, native theme, Room, search preferences and actual WebView renderer termination and recreation. Phone verification still required before daily use. Signing remains the existing debug configuration, see README.md for upgrade notes.
+
+Final emulator rerun: scripts/restore-check.py completed including offline restart, bookmark removal and airplane mode reset. Fixed memory trim constant, activity lookup and preference collection lint errors. Updated picker test to navigate from a new tab and synchronize Compose before checking WebView. Final build, all 8 JVM tests and all 6 instrumentation tests passed. Lint reports 0 errors and 36 warnings. Emulator shut down to release resources.
+
+Remaining phone checks: permission grants and uploads, media, autofill, battery, sustained memory pressure, private session cleanup after crashes, website filtering regressions and accessibility of new controls. Do not switch the default browser before these checks.
+
+## the test handset · returning phone checks
+Installed updated APK over previous build. Found one blank tab at launch. Phase 3: bookmarked and favourited example.org, created a second tab, force-stopped and relaunched. Selected tab and both tabs restored. Favourite on start, original URL and both saved states verified. Removed test saves and checked History.
+Phase 4: switched app and example.org through Light and Dark on phone. Restored both to System. Verified test history row removed.
+Phase 5 phone: 3.5 MB filter cache loaded, site toggle off then restored. Private IANA visit stayed out of normal history. Simulated private process death left its directory. Next private launch removed it and opened a fresh blank session. Explicit End private session removed the directory. Crash residue until next private start remains a privacy limitation.
+Phone instrumentation confirmed the active rules block a doubleclick.net subresource and leave main-frame requests alone. Used ActivityScenario after the older Espresso runner hit a missing InputManager method on API 37.
+Phase 6 phone: local muted H.264 playback reached nonzero playback time in fullscreen and exited via Back.
+Phone file picker: generated a temporary text document, selected by exact unique filename. Page read exact expected bytes. Deleted in finally block. No upload to an external service.
+Phone broker: synthetic cross-origin and unsupported resource requests rejected, matching-origin microphone and camera prompts canceled successfully. No sensor data read or lasting grants. No user credentials exercised.
+Phase 7 phone: initial fixture failed to delegate renderer termination. Fixed test client delegation, then verified Safe Browsing enabled, forced renderer termination, recovery prompt and WebView recreation via Reload page.
+Phase 7 follow-up: toolbar unresponsive once immediately following instrumentation. Force-stop and relaunch restored interaction. Cold external launch did not reproduce. Android accepted COMPLETE memory trim while backgrounded. Hot resume, History deletion and search tap worked. No sustained memory or battery claim.
+Phase 8: Reader displayed multilingual text on example.org. Removed test companion APK, temporary document, test history, bookmarks and tabs. Left one blank tab. Bare Browser remains default. Build and lint tasks passed. The four older Compose instrumentation suites are emulator checks only. New DeviceCheck tests passed individually on phone (filtering, media, document, broker, recovery). Outstanding: actual sensor grants, live password manager, broad ad-block compatibility, long-running battery and memory use, and the intermittent toolbar issue.
+
+## Follow-up fixes and acceptance audit
+Toolbar: added defenses against fullscreen overlays surviving renderer loss and incoming links, reset editor when leaving blank state and handled popup renderer failure. DeviceCheck.fullscreenRecovery passed before and after changes on the test handset. Page menu after instrumentation also passed. Original single freeze remains unconfirmed.
+Private cleanup: normal activity now attempts removal on every resume under an OS file lock held by the private process. Phone test: same private directory survived switching to normal while private process alive. Killed only Parallax private process in foreground, normal activity resumed, only app_webview remained within two seconds.
+Camera: device.test temporary camera request produced a video track and immediately stopped it. Android reported ONE_TIME then granted=false after app stop.
+Microphone: reproduced NotReadableError despite ONE_TIME grant. Log required MODIFY_AUDIO_SETTINGS, added manifest permission. Retest started and immediately stopped audio track, verified RECORD_AUDIO returned to granted=false.
+Approximate location: one-time device.test callback succeeded, no coordinates accessed by test. Android confirmed all three sensitive grants expired.
+Filter refresh bug fixed: preserve seed and add simple third-party rules, including 5380 lines from downloaded lists. Phone test waited for full cache, blocked four ad or analytics hosts, allowed four benign hosts, checked main-frame exemption. Private process now reads existing cache without making refresh requests.
+Autofill: an unavailable provider left AutofillManager disabled. After the device owner selected an active provider, retest on an empty local login form passed enabled manager and WebView eligibility. No saved credentials accessed.
+See [phase acceptance audit](PHASE_AUDIT.md) for current status, superseding earlier pending lists. Phone 12-tab trim and previous-tab restoration passed. One unreplicated toolbar freeze, long-duration battery behaviour, actual credential insertion and compatibility gaps are not closed. Final build and JVM tests passed, lint 0 errors and 36 warnings. Installed debug APK hash verified. Temporary permissions expired and test companion removed.
+
+### Toolbar redesign
+Installed the requested Emil Kowalski, Stageshow, transitions.dev and Taste skill packages in the project. the test handset verified the near-black controls, left address field, middle plus button, right-side anchored overflow, ordinary Settings access, swipe-up tab overview and blue URL selection. Frost blurs a downsampled strip of nearby page content after scrolling settles on Android 12+. The solid surface is used for empty tabs, private sessions and older Android. Page bottom spacing is preserved so links remain reachable. Build and nine JVM tests passed. Lint reported zero errors and 37 warnings. Test tabs and the IANA history entry were removed.
+
+The next design pass is recorded in [UI_BACKLOG.md](UI_BACKLOG.md). It starts with the transparent toolbar container and tracks phone checks for each item.
