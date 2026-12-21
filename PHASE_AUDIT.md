@@ -21,6 +21,7 @@ This is the current assessment against [PLAN.md](PLAN.md). [PROGRESS.md](PROGRES
 | Floating address pill and separate buttons | Compose controls with gradient and border | Phone pass for layout, no live refraction |
 | Focus, keyboard and cancellation | Selected URL and IME dismissal | Phone pass, Back and outside tap |
 | Input selection colours | Shared app-editor ink, fill, caret and handles without webpage CSS changes | JVM contrast and range checks passed; Android 14 address editor rendered both selected colors and preserved caret editing in both themes. Real-device drag-handle visuals not assessed |
+| New-tab search drawer | Focused search, explicit blank tab, and accessible private eye | Android 14 verified keyboard, Back, discarded drafts and normal submission; the submitted private URL entered the isolated activity and did not appear in normal history |
 | Browser control icons | MIT Hugeicons 4.5.1 native vectors; consistent 1.5-unit strokes and 48dp targets | Android 14 checked resource rendering and clipping, accessibility labels, button dimensions and new-tab touch; upstream notice verified inside debug APK |
 | Snapshots, horizontal cards and create/select/close | HorizontalPager with previews of live tabs | Phone pass including last-tab replacement. Evicted pages use text fallback |
 | Swipe up and sideways | Direction and threshold checks | Phone pass at boundaries and on short gestures |
