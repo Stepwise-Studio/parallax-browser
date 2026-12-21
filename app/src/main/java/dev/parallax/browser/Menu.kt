@@ -37,20 +37,10 @@ fun StartPage(page: Page) {
     }
 }
 
-@Composable
-fun Choice(page: Page, name: String, options: List<String>) {
-    val prefs by page.library.prefs.collectAsState()
-    val value = prefs[name] ?: options.first()
-    Row(Modifier.fillMaxWidth().clickable { page.library.set(name,options[(options.indexOf(value)+1)%options.size]) }
-        .padding(18.dp,14.dp)) {
-        Text(name,Modifier.weight(1f))
-        Text(value,color=MaterialTheme.colorScheme.primary)
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, dismiss: () -> Unit) {
+fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings: () -> Unit,
+                dismiss: () -> Unit) {
     if (!visible) return
     var section by remember { mutableStateOf("Page") }
     val lib = page.library
@@ -89,7 +79,7 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, dismiss: () 
                 Column(Modifier.heightIn(max = maxMenuHeight).verticalScroll(rememberScrollState()).padding(vertical = 5.dp)) {
                     fun closeThen(action: () -> Unit): () -> Unit = { dismiss(); action() }
                     DropdownMenuItem({ Text("Tabs") }, closeThen(showTabs))
-                    if (!privateSession) DropdownMenuItem({ Text("Settings") }, { section = "Settings" })
+                    if (!privateSession) DropdownMenuItem({ Text("Settings") }, closeThen(showSettings))
                     if (available) {
                         DropdownMenuItem({ Text("Reload") }, closeThen { page.web.reload() })
                         DropdownMenuItem({ Text("Back") }, closeThen { page.web.goBack() }, enabled = page.back)
@@ -138,34 +128,6 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, dismiss: () 
             when(section) {
                 "Reader" -> item { Reader(page) }
                 "Find in page" -> item { FindPanel(page) }
-                "Settings" -> item {
-                    TextButton({ page.integration.defaultBrowser() }) { Text("Set default browser") }
-                    Choice(page,"Engine",engines.keys.toList())
-                    Choice(page,"Recents",listOf("Off","On"))
-                    Choice(page,"Google suggestions",listOf("Off","On"))
-                    Choice(page,"Appearance",listOf("System","Light","Dark"))
-                    Choice(page,"Websites",listOf("System","Light","Dark"))
-                    Choice(page,"Force dark",listOf("Off","On"))
-                    android.net.Uri.parse(page.address).host?.let {
-                        Choice(page,"Dark on $it",listOf("Default","Off","On"))
-                    }
-                    Choice(page,"Blocking",listOf("On","Off"))
-                    android.net.Uri.parse(page.address).host?.let {
-                        Choice(page,"Block on $it",listOf("On","Off"))
-                    }
-                    Text("Reload after changing site controls. Filters by the EasyList authors at easylist.to (EasyList and EasyPrivacy).",Modifier.padding(16.dp),style=MaterialTheme.typography.bodySmall)
-                    TextButton({ section = "Clear site data" }) { Text("Clear cookies and site storage") }
-                    Choice(page,"Wallpaper",listOf("Night","Ocean","Plum"))
-                }
-                "Clear site data" -> item {
-                    Text("This signs you out of sites. History and bookmarks are kept.",Modifier.padding(18.dp))
-                    TextButton({
-                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                        android.webkit.WebStorage.getInstance().deleteAllData()
-                        page.web.clearCache(true)
-                        dismiss()
-                    }) { Text("Clear site data now") }
-                }
                 else -> {
                     val entries = links.filter { it.kind == section }
                     if (entries.isEmpty()) item { Text("Nothing here yet",Modifier.padding(20.dp)) }
