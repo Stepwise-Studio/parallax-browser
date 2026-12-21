@@ -129,3 +129,7 @@ The normal browser shows Android Autofill availability and an explicit system Se
 ### Backlog #10: recent tabs
 
 Card-body horizontal paging and upward dismissal are separate from the centered grip's reorder gesture. A move changes position without replacing the tab; close and move actions remain available to accessibility services. [Android 14 AOSP](https://github.com/Stepwise-Studio/parallax-browser/actions/runs/50913499269) verified both directions, durable order through Activity recreation, the active overview card and closure with synthetic tabs.
+
+### Backlog #11 and integrated Android check
+
+The start page has a responsive, original ASCII scene drawn on-device; its scheduling is bound to visibility, the foreground lifecycle and Android's motion setting. [Android 14 AOSP run 50916004862](https://github.com/Stepwise-Studio/parallax-browser/actions/runs/50916004862) passed 14 targeted checks on the same application tree, including compact real pixels in both motion modes, search and favourites, and integrated earlier backlog regressions. No physical-phone validation or complete legacy device suite is claimed.
