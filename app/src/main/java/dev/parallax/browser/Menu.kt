@@ -12,7 +12,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun StartPage(page: Page) {
+fun StartPage(page: Page, artUncovered: Boolean) {
     val links by remember { page.library.dao.links() }.collectAsState(emptyList())
     val prefs by page.library.prefs.collectAsState()
     val base = MaterialTheme.colorScheme.background
@@ -22,8 +22,15 @@ fun StartPage(page: Page) {
         "Plum" -> lerp(base,Color(0xffa04888),.32f)
         else -> base
     }
-    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint,base))),
+    val homeList = rememberLazyListState()
+    val artOnScreen by remember(homeList) {
+        derivedStateOf { homeList.layoutInfo.visibleItemsInfo.any { it.key == "start-page-orbital-chart" } }
+    }
+    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint,base))), state = homeList,
         contentPadding = PaddingValues(26.dp,64.dp,26.dp,104.dp), verticalArrangement = Arrangement.Center) {
+        if (!privateSession) item(key = "start-page-orbital-chart") {
+            HomeAsciiArt(artOnScreen && artUncovered, page.integration.activity.lifecycle)
+        }
         item { Text(if (privateSession) "Private browsing" else "Parallax", Modifier.padding(vertical = 24.dp), ink, style = MaterialTheme.typography.headlineLarge) }
         for (kind in listOf("Favourites","History")) {
             if (kind == "History" && prefs["Recents"] != "On") continue

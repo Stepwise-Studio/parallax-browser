@@ -398,7 +398,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             }
             val frost = rememberFrost(page, page.address.isNotEmpty() && !privateSession)
             if (page.address.isEmpty()) {
-                StartPage(page)
+                StartPage(page, artUncovered = !tabSearchVisible)
             } else {
                 WebContent(page)
             }
