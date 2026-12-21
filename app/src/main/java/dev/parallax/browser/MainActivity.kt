@@ -437,7 +437,13 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
     val pager = rememberPagerState(initialPage = pages.indexOf(selected)) { pages.size }
     val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
     var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
+    LaunchedEffect(pager, selected.id) {
+        // A saved pager index can belong to the previous overview, not the active browser tab.
+        // Re-anchor when entering or when closing the active tab selects its neighbour.
+        val selectedIndex = pages.indexOf(selected)
+        if (selectedIndex >= 0) pager.scrollToPage(selectedIndex)
+        entered = true
+    }
     val scale by animateFloatAsState(if (entered) 1f else .94f, tween(180), label = "Tab overview")
     Column(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale },
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -488,7 +494,7 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                         }
                     }
                     .pointerInput(tab.id) {
-                        // Wait for vertical slop; unheld horizontal swipes are left to the pager.
+                        // Wait for vertical slop; horizontal swipes on the card body are left to the pager.
                         detectVerticalDragGestures(
                             onDragStart = { dragY = 0f },
                             onDragCancel = { dragY = 0f },
