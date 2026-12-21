@@ -4,11 +4,16 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import androidx.test.uiautomator.*
 import org.junit.*
 import org.junit.Assert.*
@@ -140,6 +145,7 @@ class IntegrationTest {
         checkTarget("Close new tab").performClick()
         val original = ui.activity.integration.current
         checkTarget("New tab").performTouchInput { click(center) }
+        ui.onNodeWithText("Open blank tab").assertIsDisplayed().performClick()
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
     }
 
@@ -276,10 +282,77 @@ class IntegrationTest {
         }
     }
 
+    @SdkSuppress(minSdkVersion = 28)
+    @Test fun newTabDrawerFocusesKeyboardAndDiscardsCancelledDrafts() {
+        val input = "New tab search input"
+        val privateToggle = ui.onNodeWithContentDescription("Private search")
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val original = ui.activity.integration.current!!
+        fun keyboardShown() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
+        fun drawerPresent() = ui.onAllNodes(hasContentDescription(input)).fetchSemanticsNodes().isNotEmpty()
+
+        ui.onNodeWithContentDescription("New tab").performClick()
+        val editor = ui.onNodeWithContentDescription(input).assertIsFocused()
+        ui.waitUntil(8000) { keyboardShown() }
+        editor.performTextInput("cancelled private draft")
+        privateToggle.assertIsOff().performClick()
+        privateToggle.assertIsOn()
+        editor.assertTextContains("cancelled private draft")
+        device.pressBack()
+        ui.waitUntil(8000) { !keyboardShown() }
+        if (drawerPresent()) device.pressBack()
+        ui.waitUntil(5000) { !drawerPresent() }
+        ui.runOnIdle { assertSame(original, ui.activity.integration.current) }
+
+        ui.onNodeWithContentDescription("New tab").performClick()
+        privateToggle.assertIsOff()
+        val clean = ui.onNodeWithContentDescription(input).assertIsFocused()
+        assertTrue(clean.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty().isEmpty())
+        val target = "https://normal-drawer.fixture.test/"
+        clean.performTextInput(target)
+        clean.performImeAction()
+        ui.waitUntil(10000) {
+            val current = ui.activity.integration.current
+            current !== original && current?.address == target
+        }
+    }
+
+    @SdkSuppress(minSdkVersion = 28)
+    @Test fun privateDrawerRoutesToIsolatedSessionWithoutNormalHistory() {
+        val target = "https://private-drawer.fixture.test/"
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val original = ui.activity.integration.current!!
+        val originalAddress = original.address
+        ui.runOnIdle { original.library.set("Google suggestions", "On") }
+        ui.waitUntil(5000) { original.library.prefs.value["Google suggestions"] == "On" }
+
+        ui.onNodeWithContentDescription("New tab").performClick()
+        ui.onNodeWithContentDescription("Private search").assertIsOff().performClick()
+        ui.onNodeWithContentDescription("Private search").assertIsOn()
+        ui.onNodeWithContentDescription("New tab search input").assertIsFocused().performTextInput(target)
+        ui.onNodeWithText("Go").performClick()
+
+        assertTrue("The address did not reach the private browser",
+            device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 12000))
+        requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 12000)).click()
+        val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000)) {
+            "The browser did not enter its private profile"
+        }
+        end.click()
+        assertTrue(device.wait(Until.gone(By.text("End private session")), 8000))
+        ui.runOnIdle {
+            assertSame(original, ui.activity.integration.current)
+            assertEquals(originalAddress, original.address)
+        }
+        val links = runBlocking { withTimeout(5000) { original.library.dao.links().first() } }
+        assertTrue("Private destination entered normal history", links.none { it.url.contains("private-drawer.fixture.test") })
+    }
+
     @Test fun chooserAndDenials() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val previous = ui.activity.integration.current
         ui.onNodeWithContentDescription("New tab").performClick()
+        ui.onNodeWithText("Open blank tab").assertIsDisplayed().performClick()
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== previous }
         val page = ui.activity.integration.current!!
         ui.runOnIdle {

@@ -107,8 +107,7 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings
                         DropdownMenuItem({ Text("End private session") }, closeThen { activity.finishAndRemoveTask() })
                     } else {
                         if (android.os.Build.VERSION.SDK_INT >= 28) DropdownMenuItem({ Text("Private browsing") }, closeThen {
-                            activity.startActivity(android.content.Intent(activity,PrivateActivity::class.java)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            activity.openPrivateBrowser()
                         })
                         for (name in listOf("Bookmarks", "Favourites", "History", "Archive")) {
                             DropdownMenuItem({ Text(name) }, { section = name })
