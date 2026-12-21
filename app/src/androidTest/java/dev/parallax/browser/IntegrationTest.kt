@@ -2,7 +2,7 @@ package dev.parallax.browser
 
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -155,12 +155,18 @@ class IntegrationTest {
             ui.waitUntil(10000) { library.prefs.value["Appearance"] == theme }
             ui.onNodeWithTag("browser-address").performClick()
             val editor = ui.onNodeWithContentDescription(title).assertIsFocused()
-            editor.performTextReplacement(value)
-            editor.performSemanticsAction(SemanticsActions.SetSelection) { select ->
-                assertTrue(select(0, value.length, false))
+            editor.performTextInput(value)
+            editor.assertTextContains(value)
+            // Exercise actual hardware-key events through the focused editor and IME.
+            editor.performKeyInput {
+                keyDown(Key.CtrlLeft)
+                pressKey(Key.A)
+                keyUp(Key.CtrlLeft)
             }
-            assertEquals(TextRange(0, value.length),
-                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            ui.waitUntil(5000) {
+                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] ==
+                    TextRange(0, value.length)
+            }
             val pixels = editor.captureToImage().toPixelMap()
             val palette = browserSelection(dark)
             fun close(a: Int, b: Int) = listOf(0, 8, 16).all { shift ->
@@ -176,10 +182,13 @@ class IntegrationTest {
             assertTrue("Selected foreground blue was not rendered in $theme", sawInk)
             assertTrue("Selection fill was not rendered in $theme", sawFill)
 
-            editor.performSemanticsAction(SemanticsActions.SetSelection) { select ->
-                assertTrue(select(7, 7, false))
+            editor.performKeyInput {
+                pressKey(Key.DirectionLeft)
+                repeat(7) { pressKey(Key.DirectionRight) }
             }
-            assertEquals(TextRange(7), editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            ui.waitUntil(5000) {
+                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] == TextRange(7)
+            }
             editor.performTextInput("X")
             editor.assertTextContains(value.take(7) + "X" + value.drop(7))
             device.pressBack()
