@@ -38,6 +38,7 @@ This is the current assessment against [PLAN.md](PLAN.md). [PROGRESS.md](PROGRES
 | Restore order, selection and normal URLs | Room Tab records | Phone restart pass and automated offline emulator pass. No form or navigation stack restoration |
 | Bound live pages and archive idle tabs | Four live WebViews after selection settles, 30 days on startup | Partial, archive boundary JVM-tested, no prolonged eviction test |
 | Preferences and search engines | DataStore, Google, DuckDuckGo, Bing | Engine switching emulator-tested, search routing unit-tested |
+| Dedicated Settings | Grouped switches and radio choices backed by the existing keys, including host controls | Android 14 checked state after activity recreation, host-specific keys, Clear data cancellation and safe return to the prior page |
 | Optional remote suggestions | Off by default, Google endpoint | Implemented, network availability unverified |
 | Wallpaper and recents | Three gradient choices, optional recent history | Implemented, no photo import or dedicated device test |
 | Arc import, groups, pinned tabs | Not implemented | Consideration only in plan |
