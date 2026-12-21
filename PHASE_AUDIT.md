@@ -36,6 +36,7 @@ This is the current assessment against [PLAN.md](PLAN.md). [PROGRESS.md](PROGRES
 | Deliverable | Implementation | Evidence and verdict |
 |---|---|---|
 | History, favourites, bookmarks and deletion | Room Link records | Phone pass for save, restart and removal |
+| Dedicated browsing history | Local date groups and search over existing history-only Room records; explicit clear confirmation | Android 14 checked reopen, empty searches, both delete paths, same-URL bookmark preservation, and private exclusion. Unit-tested local midnight and ordering |
 | Restore order, selection and normal URLs | Room Tab records | Phone restart pass and automated offline emulator pass. No form or navigation stack restoration |
 | Bound live pages and archive idle tabs | Four live WebViews after selection settles, 30 days on startup | Partial, archive boundary JVM-tested, no prolonged eviction test |
 | Preferences and search engines | DataStore, Google, DuckDuckGo, Bing | Engine switching emulator-tested, search routing unit-tested |
