@@ -46,7 +46,7 @@ class DeviceCheck {
         for ((background, text) in listOf("#f5fcff" to "#102133", "#202445" to "#fff")) {
             val page = fixture("""<body style="margin:0;background:$background;color:$text">
                 <div style="height:170vh">Top of page</div>
-                <a href="#last" onclick="document.title='Final link tapped'"
+                <a id="last" href="#last" onclick="event.preventDefault();document.title='Final link tapped'"
                     style="display:block;padding:8px;line-height:26px;color:$text">Last test link</a>
             </body>""")
             val menu = requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
@@ -58,8 +58,24 @@ class DeviceCheck {
                 page.web.evaluateJavascript("window.scrollTo(0, document.documentElement.scrollHeight)", null)
             }
             waitUntil(5000) { page.atDocumentEnd }
-            val link = requireNotNull(device.wait(Until.findObject(By.text("Last test link")), 3000))
-            link.click()
+            val tapResult = java.util.concurrent.ArrayBlockingQueue<android.graphics.Point>(1)
+            instrumentation.runOnMainSync {
+                val location = IntArray(2)
+                page.web.getLocationOnScreen(location)
+                val viewWidth = page.web.width
+                page.web.evaluateJavascript("""(() => {
+                    const r = document.querySelector('#last').getBoundingClientRect();
+                    return [r.left + 40, r.top + r.height / 2, window.innerWidth];
+                })()""") { value ->
+                    val point = org.json.JSONArray(value)
+                    val scale = viewWidth / point.getDouble(2)
+                    tapResult.offer(android.graphics.Point(
+                        location[0] + (point.getDouble(0) * scale).toInt(),
+                        location[1] + (point.getDouble(1) * scale).toInt()))
+                }
+            }
+            val tap = requireNotNull(tapResult.poll(4, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Could not tap last link on $background", device.click(tap.x, tap.y))
             waitUntil(5000) { page.title == "Final link tapped" }
             instrumentation.runOnMainSync { page.web.scrollTo(0, 0) }
             assertNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
