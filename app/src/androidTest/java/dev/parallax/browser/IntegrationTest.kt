@@ -238,13 +238,15 @@ class IntegrationTest {
         ui.onNodeWithText("Clear site data now").assertDoesNotExist()
         settingsRow("Set default browser").assertHasClickAction()
 
+        ui.waitForIdle()
         ui.activityRule.scenario.recreate()
+        ui.waitForIdle()
         openSettings()
         settingsRow("Recent links").assertIsOn()
         settingsRow("Search engine").assertTextContains("DuckDuckGo")
         settingsRow("App appearance").assertTextContains("Dark")
         settingsRow("Start-page wallpaper").assertTextContains("Ocean")
-        device.pressBack()
+        ui.onNodeWithText("Back").assertIsDisplayed().performTouchInput { click(center) }
         ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
         ui.onNodeWithContentDescription("New tab").assertIsDisplayed()
     }
@@ -337,9 +339,27 @@ class IntegrationTest {
                 ("topResumedActivity" in it || "mResumedActivity" in it) && "ActivityRecord" in it
             }?.trim().orEmpty()
         ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
-        assertTrue("The address did not reach the isolated private browser",
-            device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 12000))
-        requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 12000)).click()
+
+        val pageActions = By.desc("Page actions")
+        if (!device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 4000)) {
+            // The compact WebView can omit its native host label while settling.
+            // Inspect the actual address field rather than the non-editing label.
+            if (!device.hasObject(pageActions)) {
+                val x = device.displayWidth / 2
+                val h = device.displayHeight
+                device.swipe(x, h / 3, x, h * 2 / 3, 16)
+            }
+            val actions = requireNotNull(device.wait(Until.findObject(pageActions), 8000)) {
+                "The isolated private browser did not expose page actions"
+            }
+            device.click(device.displayWidth / 3, actions.visibleCenter.y)
+            assertTrue("The address editor did not open in the isolated private browser",
+                device.wait(Until.hasObject(By.desc("Search or enter address")), 5000))
+            assertTrue("The submitted address was not editable in the isolated private Activity",
+                device.wait(Until.hasObject(By.textContains("private-drawer.fixture.test")), 5000))
+            requireNotNull(device.wait(Until.findObject(By.desc("Cancel editing")), 5000)).click()
+        }
+        requireNotNull(device.wait(Until.findObject(pageActions), 12000)).click()
         val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000)) {
             "The browser did not enter its private profile"
         }
