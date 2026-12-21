@@ -166,9 +166,18 @@ class IntegrationTest {
     }
 
     private fun waitForFrontTab(id: String) {
-        ui.waitUntil(6000) {
-            ui.onAllNodes(hasTestTag("recent-tab-$id")).fetchSemanticsNodes()
-                .any { it.config.getOrNull(SemanticsProperties.Selected) == true }
+        try {
+            ui.waitUntil(6000) {
+                ui.onAllNodes(hasTestTag("recent-tab-$id")).fetchSemanticsNodes()
+                    .any { it.config.getOrNull(SemanticsProperties.Selected) == true }
+            }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            val current = ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+                .fetchSemanticsNodes().map { node ->
+                    node.config.getOrNull(SemanticsProperties.TestTag) to
+                        node.config.getOrNull(SemanticsProperties.Selected)
+                }
+            throw AssertionError("Expected front tab $id; composed cards: $current", failure)
         }
         tabCard(id).assertIsDisplayed().assertIsSelected()
     }
