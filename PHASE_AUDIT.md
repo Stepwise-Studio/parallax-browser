@@ -45,7 +45,7 @@ This is the current assessment against [PLAN.md](PLAN.md). [PROGRESS.md](PROGRES
 | Deliverable | Implementation | Evidence and verdict |
 |---|---|---|
 | Page action sheet | Compose bottom sheet | Phone pass |
-| Continuous status edge | WebView renders beneath Android status icons; rendered-window sampling or contrast shade | Android 14 light and dark, portrait and landscape, including tall-cutout emulation. Secure windows use shade without sampling. Real-device variety not verified |
+| Continuous status edge | WebView renders beneath Android status icons; rendered-window sampling or contrast shade | Android 14: light/dark portrait strip pixels; dark-page landscape icon tone and viewport. Both sequences exercised tall-cutout emulation. Secure windows use shade without sampling. Real-device variety not verified |
 | Independent UI and site themes | System, Light and Dark | Phone pass on example.org, CSS media preference emulator-tested |
 | Algorithmic darkening, per-site exceptions | Feature-gated WebSettingsCompat | Partial, visual effect on sites without native CSS not established |
 | Contrast, opaque fallback and live blur | Individually shaded controls over the full safe WebView area | Android 14 light/dark fixtures reached the bottom safe edge and final scrollable links accepted a real tap. Hardware appearance and unscrollable fixed footers were not tested; no separate opaque mode or blur benchmark |
