@@ -265,6 +265,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
     val bridge = (context as MainActivity).integration
     SideEffect { bridge.current = page }
     var overview by remember { mutableStateOf(false) }
+    var settingsVisible by remember { mutableStateOf(false) }
     LaunchedEffect(bridge.incoming, bridge.popup) {
         val url = bridge.incoming ?: bridge.popup ?: return@LaunchedEffect
         bridge.exitVideo()
@@ -274,6 +275,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             pages.add(page)
         }
         overview = false
+        settingsVisible = false
         page.open(url)
     }
     LaunchedEffect(page) {
@@ -299,15 +301,21 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             pages.forEach { it.release() }
         }
     }
-    BackHandler(overview || page.back) {
-        if (overview) overview = false else page.web.goBack()
+    BackHandler(settingsVisible || overview || page.back) {
+        when {
+            settingsVisible -> settingsVisible = false
+            overview -> overview = false
+            else -> page.web.goBack()
+        }
     }
-    val edgeWeb = !overview && !page.rendererLost && page.address.isNotEmpty()
+    val edgeWeb = !settingsVisible && !overview && !page.rendererLost && page.address.isNotEmpty()
     val safeSides = WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
     val safeArea = WindowInsets.safeDrawing.only(if (edgeWeb) safeSides else safeSides + WindowInsetsSides.Top)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .windowInsetsPadding(safeArea).imePadding()) {
-        if (overview) {
+        if (settingsVisible) {
+            BrowserSettings(page, onBack = { settingsVisible = false })
+        } else if (overview) {
             Cards(pages, page, select = {
                 page = it
                 overview = false
@@ -365,6 +373,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             key(page.address.isEmpty()) {
                 Bar(page, Modifier.align(Alignment.BottomCenter), frost,
                     showTabs = { overview = true },
+                    showSettings = { settingsVisible = true },
                     newTab = { page = Page(context, library).also { pages.add(it) } },
                     switchTab = { step ->
                         pages.getOrNull(pages.indexOf(page) + step)?.let { page = it }
@@ -433,7 +442,8 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: () -> Unit, newTab: () -> Unit, switchTab: (Int) -> Unit) {
+private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: () -> Unit,
+                showSettings: () -> Unit, newTab: () -> Unit, switchTab: (Int) -> Unit) {
     val prompt = if (privateSession) "Private search" else if (LocalDensity.current.fontScale > 1.25f) "Search" else "Search or enter address"
     val selection = LocalBrowserSelection.current
     val ink = MaterialTheme.colorScheme.onSurface
@@ -563,7 +573,7 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                 else Icon(painterResource(R.drawable.hugeicons_more_vertical), "Page actions")
             }
             }
-            BrowserMenu(page, menu, showTabs) { menu = false }
+            BrowserMenu(page, menu, showTabs, showSettings) { menu = false }
 
         }
     }

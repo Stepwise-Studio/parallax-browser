@@ -196,6 +196,86 @@ class IntegrationTest {
         }
     }
 
+    private fun openSettings() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        ui.onNodeWithContentDescription("Page actions").performClick()
+        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithTag("parallax-settings").assertIsDisplayed()
+    }
+
+    private fun settingsRow(title: String): SemanticsNodeInteraction {
+        ui.onNodeWithTag("parallax-settings").performScrollToNode(hasText(title))
+        return ui.onNodeWithText(title).assertIsDisplayed()
+    }
+
+    private fun selectSetting(title: String, value: String) {
+        settingsRow(title).performClick()
+        ui.onNodeWithText(value).assertIsDisplayed().performClick()
+    }
+
+    @Test fun dedicatedSettingsShowsOptionsAndPersistsChanges() {
+        val library = Library.get(ui.activity)
+        openSettings()
+        selectSetting("Search engine", "DuckDuckGo")
+        settingsRow("Recent links").assertIsOff().performClick()
+        selectSetting("App appearance", "Dark")
+        selectSetting("Start-page wallpaper", "Ocean")
+        ui.waitUntil(10000) {
+            val prefs = library.prefs.value
+            prefs["Engine"] == "DuckDuckGo" && prefs["Recents"] == "On" &&
+                prefs["Appearance"] == "Dark" && prefs["Wallpaper"] == "Ocean"
+        }
+
+        settingsRow("Clear cookies and site storage").performClick()
+        ui.onNodeWithText("Clear site data?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Clear site data now").assertDoesNotExist()
+        settingsRow("Set default browser").assertHasClickAction()
+
+        ui.activityRule.scenario.recreate()
+        openSettings()
+        settingsRow("Recent links").assertIsOn()
+        settingsRow("Search engine").assertTextContains("DuckDuckGo")
+        settingsRow("App appearance").assertTextContains("Dark")
+        settingsRow("Start-page wallpaper").assertTextContains("Ocean")
+        device.pressBack()
+        ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
+        ui.onNodeWithContentDescription("New tab").assertIsDisplayed()
+    }
+
+    @Test fun settingsKeepsSiteSpecificKeysAndReturnsToThePage() {
+        val host = "prefs.fixture.test"
+        val url = "https://$host/"
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val page = ui.activity.integration.current!!
+        ui.runOnIdle {
+            val original = page.web.webViewClient
+            page.web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
+                    if (req.url.host == host) android.webkit.WebResourceResponse("text/html", "utf-8",
+                        "<!doctype html><title>Settings fixture</title><p>Local settings check</p>".byteInputStream())
+                    else original.shouldInterceptRequest(v, req)
+                override fun onPageFinished(v: android.webkit.WebView, u: String?) = original.onPageFinished(v, u)
+            }
+            page.open(url)
+        }
+        ui.waitUntil(10000) { page.address == url && page.title == "Settings fixture" && page.progress == 100 }
+
+        openSettings()
+        selectSetting("Blocking on $host", "Off")
+        selectSetting("Darkening on $host", "On")
+        ui.waitUntil(10000) {
+            val prefs = page.library.prefs.value
+            prefs["Block on $host"] == "Off" && prefs["Dark on $host"] == "On"
+        }
+        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
+        ui.runOnIdle {
+            assertSame(page, ui.activity.integration.current)
+            assertEquals(url, page.address)
+        }
+    }
+
     @Test fun chooserAndDenials() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val previous = ui.activity.integration.current
