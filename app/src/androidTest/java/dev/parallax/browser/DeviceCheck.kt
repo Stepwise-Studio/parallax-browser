@@ -222,7 +222,7 @@ class DeviceCheck {
                     if (!matched) Thread.sleep(200)
                 }
                 assertTrue("Status strip should show $color with readable icons; pixels=$sampled, " +
-                    "screen points=$points, window=$lastStatus", matched)
+                    "screen points=$points, finalDarkIcons=$actualDarkIcons, window=$lastStatus", matched)
             }
         }
 
