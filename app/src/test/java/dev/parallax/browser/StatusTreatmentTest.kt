@@ -16,4 +16,11 @@ class StatusTreatmentTest {
         assertEquals(shaded, statusTreatment(intArrayOf(0xff000000.toInt(), 0xffffffff.toInt())))
         assertEquals(shaded, statusTreatment(intArrayOf()))
     }
+
+    @Test fun removesItsOwnShadeFromTheContrastSample() {
+        assertEquals(StatusTreatment(darkIcons = true),
+            statusTreatment(intArrayOf(0xff6d6d6d.toInt()), alreadyShaded = true))
+        assertEquals(StatusTreatment(darkIcons = false),
+            statusTreatment(intArrayOf(0xff0a0e17.toInt()), alreadyShaded = true))
+    }
 }
