@@ -34,6 +34,7 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
           export ANDROID_AVD_HOME="$RUNNER_TEMP/parallax-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           SDK="$ANDROID_HOME"
@@ -45,7 +46,7 @@ jobs:
           "$adb" start-server
           "$SDK/emulator/emulator" -version
           "$SDK/emulator/emulator" -accel-check
-          "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 2048 -cores 2 >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
+          "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 -cores 2 >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
           emu_pid=$!
           trap 'exit_code=$?; device emu kill >/dev/null 2>&1 || kill "$emu_pid" >/dev/null 2>&1 || true; if [ "$exit_code" -ne 0 ]; then "$adb" devices -l; tail -150 "$RUNNER_TEMP/parallax-emulator.log"; fi' EXIT
           for n in $(seq 1 45); do
@@ -70,7 +71,7 @@ jobs:
           device shell svc power stayon true
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+          sleep 8
           device install app/build/outputs/apk/debug/app-debug.apk
           device install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           run_check() {
@@ -96,5 +97,5 @@ jobs:
           failures=0
           run_check 'dev.parallax.browser.DeviceCheck#autofillEligibility' || failures=$((failures + 1))
           run_check 'dev.parallax.browser.IntegrationTest#passwordSettingsShowsSystemStatusAndReturnsFromAndroidSettings' || failures=$((failures + 1))
-          run_check 'dev.parallax.browser.IntegrationTest#privateDrawerRoutesToIsolatedSessionWithoutNormalHistory' || failures=$((failures + 1))
+          run_check 'dev.parallax.browser.IntegrationTest#passwordSettingsStayOutOfPrivateBrowsing' || failures=$((failures + 1))
           test "$failures" -eq 0
