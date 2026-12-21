@@ -31,7 +31,7 @@ class DeviceCheck {
             page.web.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest) =
                     if(req.url.host=="device.test") WebResourceResponse("text/html","utf-8",
-                        ("<meta name=viewport content='width=device-width'><title>Ready</title>"+html).byteInputStream())
+                        ("<!doctype html><meta name=viewport content='width=device-width'><title>Ready</title>"+html).byteInputStream())
                     else original.shouldInterceptRequest(v,req)
                 override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail) = original.onRenderProcessGone(v,detail)
                 override fun onPageFinished(v: WebView,url:String?) = original.onPageFinished(v,url)
@@ -45,12 +45,13 @@ class DeviceCheck {
     @Test fun transparentBottomChromeAndLastLink() {
         for ((background, text) in listOf("#f5fcff" to "#102133", "#202445" to "#fff")) {
             val page = fixture("""<body style="margin:0;background:$background;color:$text">
-                <div style="height:170vh">Top of page</div>
+                <main style="display:block;min-height:2600px">Top of page</main>
                 <a id="last" href="#last" onclick="event.preventDefault();document.title='Final link tapped'"
                     style="display:block;padding:8px;line-height:26px;color:$text">Last test link</a>
             </body>""")
             val menu = requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 5000))
             val chromeBottom = menu.visibleBounds.bottom
+            waitUntil(5000) { page.web.canScrollVertically(1) }
             instrumentation.runOnMainSync {
                 val webBounds = android.graphics.Rect()
                 assertTrue(page.web.getGlobalVisibleRect(webBounds))
