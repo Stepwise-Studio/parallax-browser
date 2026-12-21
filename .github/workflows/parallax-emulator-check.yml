@@ -18,14 +18,13 @@ jobs:
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Build and verify app and test APKs
+      - name: Prepare official Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "system-images;android-34;google_apis;x86_64"
-          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
       - name: Run the scroll and final-link regression on a clean emulator
         shell: bash
         run: |
@@ -40,7 +39,6 @@ jobs:
           "$adb" start-server
           "$SDK/emulator/emulator" -version
           "$SDK/emulator/emulator" -accel-check
-          if ldd "$SDK/emulator/qemu/linux-x86_64/qemu-system-x86_64" | grep "not found"; then exit 1; fi
           "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 2048 -cores 2 >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
           emu_pid=$!
           trap 'exit_code=$?; device emu kill >/dev/null 2>&1 || kill "$emu_pid" >/dev/null 2>&1 || true; if [ "$exit_code" -ne 0 ]; then "$adb" devices -l; tail -150 "$RUNNER_TEMP/parallax-emulator.log"; fi' EXIT
@@ -61,6 +59,9 @@ jobs:
             device shell settings put global "$key" 0
           done
           test "$(device emu avd name | head -1 | tr -d '\r')" = ParallaxCI34
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
           device install app/build/outputs/apk/debug/app-debug.apk
           device install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           result=$(device shell am instrument -w -e class 'dev.parallax.browser.DeviceCheck#transparentBottomChromeAndLastLink' dev.parallax.browser.test/androidx.test.runner.AndroidJUnitRunner)
