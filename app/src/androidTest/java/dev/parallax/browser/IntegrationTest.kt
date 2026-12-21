@@ -238,13 +238,15 @@ class IntegrationTest {
         ui.onNodeWithText("Clear site data now").assertDoesNotExist()
         settingsRow("Set default browser").assertHasClickAction()
 
+        ui.waitForIdle()
         ui.activityRule.scenario.recreate()
+        ui.waitForIdle()
         openSettings()
         settingsRow("Recent links").assertIsOn()
         settingsRow("Search engine").assertTextContains("DuckDuckGo")
         settingsRow("App appearance").assertTextContains("Dark")
         settingsRow("Start-page wallpaper").assertTextContains("Ocean")
-        device.pressBack()
+        ui.onNodeWithText("Back").assertIsDisplayed().performTouchInput { click(center) }
         ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
         ui.onNodeWithContentDescription("New tab").assertIsDisplayed()
     }
@@ -337,9 +339,27 @@ class IntegrationTest {
                 ("topResumedActivity" in it || "mResumedActivity" in it) && "ActivityRecord" in it
             }?.trim().orEmpty()
         ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
-        assertTrue("The address did not reach the isolated private browser",
-            device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 12000))
-        requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 12000)).click()
+
+        val pageActions = By.desc("Page actions")
+        if (!device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 4000)) {
+            // The compact WebView can omit its native host label while settling.
+            // Inspect the actual address field rather than the non-editing label.
+            if (!device.hasObject(pageActions)) {
+                val x = device.displayWidth / 2
+                val h = device.displayHeight
+                device.swipe(x, h / 3, x, h * 2 / 3, 16)
+            }
+            val actions = requireNotNull(device.wait(Until.findObject(pageActions), 8000)) {
+                "The isolated private browser did not expose page actions"
+            }
+            device.click(device.displayWidth / 3, actions.visibleCenter.y)
+            assertTrue("The address editor did not open in the isolated private browser",
+                device.wait(Until.hasObject(By.desc("Search or enter address")), 5000))
+            assertTrue("The submitted address was not editable in the isolated private Activity",
+                device.wait(Until.hasObject(By.textContains("private-drawer.fixture.test")), 5000))
+            requireNotNull(device.wait(Until.findObject(By.desc("Cancel editing")), 5000)).click()
+        }
+        requireNotNull(device.wait(Until.findObject(pageActions), 12000)).click()
         val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000)) {
             "The browser did not enter its private profile"
         }
@@ -352,6 +372,82 @@ class IntegrationTest {
         }
         val links = runBlocking { withTimeout(5000) { original.library.dao.links().first() } }
         assertTrue("Private destination entered normal history", links.none { it.url.contains("private-drawer.fixture.test") })
+    }
+
+    @Test fun historyGroupsSearchesReopensAndDeletesOnlyHistory() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val page = ui.activity.integration.current!!
+        val library = page.library
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val sameDay = today.atStartOfDay(zone).plusMinutes(25).toInstant().toEpochMilli()
+        val priorDay = today.minusDays(1).atStartOfDay(zone).plusMinutes(25).toInstant().toEpochMilli()
+        val recent = Link(HISTORY_KIND, "https://logs.fixture.test/recent", "Alder release notes", sameDay)
+        val previous = Link(HISTORY_KIND, "https://docs.fixture.test/prior", "Birch audit", priorDay)
+        val keptBookmark = previous.copy(kind = "Bookmarks", title = "Saved Birch link")
+        runBlocking {
+            for (row in listOf(previous, keptBookmark, recent)) library.dao.save(row)
+        }
+        fun openHistory() {
+            ui.onNodeWithContentDescription("Page actions").performClick()
+            ui.onNodeWithText("History").performClick()
+            ui.onNodeWithTag("parallax-history").assertIsDisplayed()
+        }
+        openHistory()
+        ui.onNodeWithText("Today").assertIsDisplayed()
+        ui.onNodeWithText("Yesterday").assertIsDisplayed()
+        ui.onNodeWithText("Alder release notes").assertIsDisplayed()
+        ui.onNodeWithText("Birch audit").assertIsDisplayed()
+
+        val search = ui.onNodeWithTag("history-query").performClick()
+        search.performTextInput("  DOCS Birch  ")
+        ui.onNodeWithText("Birch audit").assertIsDisplayed()
+        ui.onNodeWithText("Alder release notes").assertDoesNotExist()
+        search.performTextReplacement("does-not-match")
+        ui.onNodeWithText("No results").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear history search").performClick()
+        ui.onNodeWithContentDescription("Remove Birch audit from history").performClick()
+        val afterRemove = runBlocking {
+            withTimeout(5000) { library.dao.links().first { rows -> rows.none { it == previous } } }
+        }
+        assertTrue("Deleting history should keep the bookmark for the same URL", keptBookmark in afterRemove)
+        ui.onNodeWithText("Birch audit").assertDoesNotExist()
+
+        ui.runOnIdle {
+            val original = page.web.webViewClient
+            page.web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
+                    if (req.url.host == "logs.fixture.test") android.webkit.WebResourceResponse("text/html", "utf-8",
+                        "<!doctype html><title>Reopened fixture</title><main>Local visit</main>".byteInputStream())
+                    else original.shouldInterceptRequest(v, req)
+                override fun onPageStarted(v: android.webkit.WebView, u: String?, icon: android.graphics.Bitmap?) =
+                    original.onPageStarted(v, u, icon)
+                override fun onPageFinished(v: android.webkit.WebView, u: String?) = original.onPageFinished(v, u)
+            }
+        }
+        ui.onNodeWithText("Alder release notes").performClick()
+        ui.onNodeWithTag("parallax-history").assertDoesNotExist()
+        ui.waitUntil(10000) {
+            ui.activity.integration.current === page && page.address == recent.url &&
+                page.title == "Reopened fixture" && page.progress == 100
+        }
+        runBlocking {
+            withTimeout(5000) { library.dao.links().first { rows ->
+                rows.any { it.kind == HISTORY_KIND && it.url == recent.url && it.title == "Reopened fixture" }
+            } }
+        }
+
+        openHistory()
+        ui.onNodeWithText("Clear history").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Reopened fixture").assertIsDisplayed()
+        ui.onNodeWithText("Clear history").performClick()
+        ui.onNodeWithText("Clear history now").performClick()
+        val afterClear = runBlocking {
+            withTimeout(5000) { library.dao.links().first { rows -> rows.none { it.kind == HISTORY_KIND } } }
+        }
+        assertTrue("Clearing history should not clear bookmarks", keptBookmark in afterClear)
+        ui.onNodeWithText("No browsing history").assertIsDisplayed()
     }
 
     @Test fun chooserAndDenials() {

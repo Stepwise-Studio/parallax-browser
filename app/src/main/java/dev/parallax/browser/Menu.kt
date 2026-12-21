@@ -40,7 +40,7 @@ fun StartPage(page: Page) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings: () -> Unit,
-                dismiss: () -> Unit) {
+                showHistory: () -> Unit, dismiss: () -> Unit) {
     if (!visible) return
     var section by remember { mutableStateOf("Page") }
     val lib = page.library
@@ -83,6 +83,7 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings
                         DropdownMenuItem({ Text("End private session") }, closeThen { activity.finishAndRemoveTask() })
                     } else {
                         DropdownMenuItem({ Text("Settings") }, closeThen(showSettings))
+                        DropdownMenuItem({ Text("History") }, closeThen(showHistory))
                     }
                     if (available) {
                         DropdownMenuItem({ Text("Reload") }, closeThen { page.web.reload() })
@@ -111,7 +112,7 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings
                         if (android.os.Build.VERSION.SDK_INT >= 28) DropdownMenuItem({ Text("Private browsing") }, closeThen {
                             activity.openPrivateBrowser()
                         })
-                        for (name in listOf("Bookmarks", "Favourites", "History", "Archive")) {
+                        for (name in listOf("Bookmarks", "Favourites", "Archive")) {
                             DropdownMenuItem({ Text(name) }, { section = name })
                         }
                     }
@@ -132,9 +133,6 @@ fun BrowserMenu(page: Page, visible: Boolean, showTabs: () -> Unit, showSettings
                 else -> {
                     val entries = links.filter { it.kind == section }
                     if (entries.isEmpty()) item { Text("Nothing here yet",Modifier.padding(20.dp)) }
-                    if(section=="History" && entries.isNotEmpty()) item {
-                        TextButton({lib.clear(section)}) { Text("Clear history") }
-                    }
                     items(entries) { link ->
                         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp), verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { page.open(link.url); dismiss() }.padding(vertical=12.dp)) {
