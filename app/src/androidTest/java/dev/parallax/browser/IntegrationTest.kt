@@ -173,8 +173,9 @@ class IntegrationTest {
         tabCard(id).assertIsDisplayed().assertIsSelected()
     }
 
-    private fun dragTabGripRight(id: String) {
-        val distance = tabCard(id).fetchSemanticsNode().boundsInRoot.width * .37f
+    private fun dragTabGrip(id: String, right: Boolean) {
+        val direction = if (right) 1f else -1f
+        val distance = tabCard(id).fetchSemanticsNode().boundsInRoot.width * .37f * direction
         ui.onNodeWithTag("recent-tab-grip-$id", useUnmergedTree = true)
             .assertIsDisplayed().performTouchInput {
                 swipe(center, center + Offset(distance, 0f), 350L)
@@ -212,7 +213,13 @@ class IntegrationTest {
         waitForFrontTab(b.id)
         assertEquals(listOf(a.id, b.id, c.id), order())
 
-        dragTabGripRight(b.id)
+        dragTabGrip(b.id, right = true)
+        checkOrder(a, c, b)
+        waitForFrontTab(b.id)
+        dragTabGrip(b.id, right = false)
+        checkOrder(a, b, c)
+        waitForFrontTab(b.id)
+        dragTabGrip(b.id, right = false)
         checkOrder(b, a, c)
         waitForFrontTab(b.id)
         assertEquals(listOf("Close tab", "Move tab later"), tabCard(b.id).actions().map { it.label })
