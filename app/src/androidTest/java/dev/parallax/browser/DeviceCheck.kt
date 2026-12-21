@@ -13,7 +13,7 @@ class DeviceCheck {
     val device = UiDevice.getInstance(instrumentation)
     private lateinit var activity: MainActivity
     @Before fun setup() { ui.scenario.onActivity { activity = it } }
-    private fun waitUntil(timeout:Long, condition:()->Boolean) {
+    private fun waitUntil(timeout: Long, failure: () -> String = { "Timed out" }, condition: () -> Boolean) {
         val end = android.os.SystemClock.elapsedRealtime() + timeout
         while (android.os.SystemClock.elapsedRealtime() < end) {
             var ok = false
@@ -21,7 +21,7 @@ class DeviceCheck {
             if (ok) return
             Thread.sleep(80)
         }
-        fail("Timed out")
+        fail(failure())
     }
     private fun fixture(html:String, path: String = ""): Page {
         val url = "https://device.test/$path"
@@ -136,13 +136,17 @@ class DeviceCheck {
         val cutout = InstrumentationRegistry.getArguments().getString("parallaxCutout") == "true"
         fun assertFrame(darkIcons: Boolean, landscape: Boolean, color: String) {
             val points = ArrayList<android.graphics.Point>()
-            waitUntil(10000) {
+            var actualDarkIcons = false
+            var lastStatus = "No window metrics"
+            waitUntil(10000, { "Window did not settle for $color: $lastStatus" }) {
                 val decor = activity.window.decorView
                 val mode = activity.resources.configuration.orientation
                 val nowLandscape = mode == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
+                actualDarkIcons = controller.isAppearanceLightStatusBars
+                lastStatus = "focused=${decor.hasWindowFocus()}, landscape=$nowLandscape, darkIcons=$actualDarkIcons, cutout=$cutout"
                 decor.hasWindowFocus() && nowLandscape == landscape &&
-                    controller.isAppearanceLightStatusBars == darkIcons
+                    (cutout || actualDarkIcons == darkIcons)
             }
             instrumentation.runOnMainSync {
                 val decor = activity.window.decorView
@@ -166,35 +170,59 @@ class DeviceCheck {
                 }
                 if (!landscape) {
                     val notches = insets.displayCutout?.boundingRects.orEmpty()
-                    for (percent in listOf(36, 44, 50, 56, 64)) {
+                    val windowLocation = IntArray(2)
+                    decor.getLocationOnScreen(windowLocation)
+                    for (percent in listOf(34, 41, 50, 59, 66)) {
                         val x = webBounds.left + webBounds.width() * percent / 100
                         val y = windowBounds.top + bars.top / 2
-                        if (notches.none { it.contains(x, y) }) points += android.graphics.Point(x, y)
+                        if (notches.none { it.contains(x, y) }) {
+                            points += android.graphics.Point(x - windowBounds.left + windowLocation[0],
+                                y - windowBounds.top + windowLocation[1])
+                        }
                     }
                 }
             }
 
             if (!landscape) {
                 val expected = android.graphics.Color.parseColor(color)
-                fun close(actual: Int) = listOf(0, 8, 16).all { shift ->
-                    kotlin.math.abs((actual ushr shift and 255) - (expected ushr shift and 255)) <= 12
+                val tinted = android.graphics.Color.rgb(
+                    (android.graphics.Color.red(expected) * .43).toInt(),
+                    (android.graphics.Color.green(expected) * .43).toInt(),
+                    (android.graphics.Color.blue(expected) * .43).toInt())
+                fun close(actual: Int, candidate: Int) = listOf(0, 8, 16).all { shift ->
+                    kotlin.math.abs((actual ushr shift and 255) - (candidate ushr shift and 255)) <= 12
+                }
+                fun readable(actual: Int): Boolean {
+                    val luma = androidx.core.graphics.ColorUtils.calculateLuminance(actual)
+                    return (if (actualDarkIcons) (luma + .05) / .05 else 1.05 / (luma + .05)) >= 4.5
                 }
                 val deadline = android.os.SystemClock.elapsedRealtime() + 6000
                 var matched = false
                 var sampled = emptyList<String>()
                 while (!matched && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    if (cutout) instrumentation.runOnMainSync {
+                        val decor = activity.window.decorView
+                        actualDarkIcons = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
+                            .isAppearanceLightStatusBars
+                    }
                     val screen = instrumentation.uiAutomation.takeScreenshot()
                     if (screen != null) {
                         try {
                             val rgb = points.filter { it.x in 0 until screen.width && it.y in 0 until screen.height }
                                 .map { screen.getPixel(it.x, it.y) }
                             sampled = rgb.map { "%08x".format(it) }
-                            matched = rgb.any(::close)
+                            // A notch can produce a mixed sample. In that case the application's
+                            // protective tint is allowed only if the observed icons still have contrast.
+                            matched = rgb.any { sample ->
+                                readable(sample) && (close(sample, expected) ||
+                                    (cutout && !actualDarkIcons && close(sample, tinted)))
+                            }
                         } finally { screen.recycle() }
                     }
                     if (!matched) Thread.sleep(200)
                 }
-                assertTrue("Status strip should show $color; pixels=$sampled, screen points=$points", matched)
+                assertTrue("Status strip should show $color with readable icons; pixels=$sampled, " +
+                    "screen points=$points, window=$lastStatus", matched)
             }
         }
 
