@@ -332,13 +332,19 @@ class IntegrationTest {
         ui.onNodeWithContentDescription("New tab search input").assertIsFocused().performTextInput(target)
         ui.onNodeWithText("Go").performClick()
 
-        assertTrue("The address did not reach the private browser",
+        fun frontActivity(): String = device.executeShellCommand("dumpsys activity activities")
+            .lineSequence().firstOrNull {
+                ("topResumedActivity" in it || "mResumedActivity" in it) && "ActivityRecord" in it
+            }?.trim().orEmpty()
+        ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
+        assertTrue("The address did not reach the isolated private browser",
             device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 12000))
         requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 12000)).click()
         val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000)) {
             "The browser did not enter its private profile"
         }
         end.click()
+        ui.waitUntil(8000) { frontActivity().contains(".MainActivity ") }
         assertTrue(device.wait(Until.gone(By.text("End private session")), 8000))
         ui.runOnIdle {
             assertSame(original, ui.activity.integration.current)
