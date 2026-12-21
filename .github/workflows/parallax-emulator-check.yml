@@ -33,12 +33,20 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           SDK="$ANDROID_HOME"
           adb="$SDK/platform-tools/adb"
-          device() { "$adb" -s emulator-5560 "$@"; }
+          device() { "$adb" -s emulator-5554 "$@"; }
           printf 'no\n' | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd --name ParallaxCI34 --package "system-images;android-34;google_apis;x86_64" --device "pixel_5"
-          "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5560 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
+          "$adb" start-server
+          "$SDK/emulator/emulator" -version
+          "$SDK/emulator/emulator" -accel-check
+          "$SDK/emulator/emulator" -avd ParallaxCI34 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan -memory 2048 -cores 2 >"$RUNNER_TEMP/parallax-emulator.log" 2>&1 &
           emu_pid=$!
-          trap 'device emu kill >/dev/null 2>&1 || kill "$emu_pid" >/dev/null 2>&1 || true' EXIT
-          timeout 120 "$adb" -s emulator-5560 wait-for-device
+          trap 'exit_code=$?; device emu kill >/dev/null 2>&1 || kill "$emu_pid" >/dev/null 2>&1 || true; if [ "$exit_code" -ne 0 ]; then "$adb" devices -l; tail -150 "$RUNNER_TEMP/parallax-emulator.log"; fi' EXIT
+          for n in $(seq 1 45); do
+            if [ "$(device get-state 2>/dev/null || true)" = device ]; then break; fi
+            kill -0 "$emu_pid" || exit 1
+            sleep 2
+          done
+          test "$(device get-state 2>/dev/null || true)" = device
           for n in $(seq 1 60); do
             if [ "$(device shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
             kill -0 "$emu_pid" || { tail -80 "$RUNNER_TEMP/parallax-emulator.log"; exit 1; }
