@@ -370,7 +370,14 @@ class DeviceCheck {
             <input type="password" name="password" autocomplete="current-password"></form>""")
         instrumentation.runOnMainSync {
             val manager = activity.getSystemService(android.view.autofill.AutofillManager::class.java)
-            assertTrue("Autofill service disabled", manager.isEnabled)
+            val expected = when {
+                manager?.isAutofillSupported != true -> AutofillAvailability.Unavailable
+                manager.isEnabled -> AutofillAvailability.Enabled
+                else -> AutofillAvailability.Disabled
+            }
+            assertEquals(expected, androidAutofillAvailability(activity, privateSession = false))
+            assertEquals(AutofillAvailability.PrivateSession,
+                androidAutofillAvailability(activity, privateSession = true))
             assertTrue("WebView excluded from autofill",page.web.isImportantForAutofill)
             assertTrue(page.web.isAttachedToWindow)
         }

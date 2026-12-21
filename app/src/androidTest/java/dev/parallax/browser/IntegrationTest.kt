@@ -219,6 +219,30 @@ class IntegrationTest {
         ui.onNodeWithText(value).assertIsDisplayed().performClick()
     }
 
+    @Test fun passwordSettingsShowsSystemStatusAndReturnsFromAndroidSettings() {
+        openSettings()
+        val expected = ui.runOnIdle { androidAutofillAvailability(ui.activity, privateSession = false) }
+        val systemTarget = ui.runOnIdle { androidSettingsIntent(ui.activity)?.component }
+        assertNotNull("The emulator should have Android Settings", systemTarget)
+        assertNotEquals(ui.activity.packageName, systemTarget!!.packageName)
+        ui.onNodeWithTag("parallax-settings").performScrollToNode(hasTestTag("android-autofill-status"))
+        ui.onNodeWithTag("android-autofill-status").assertIsDisplayed().assertTextContains(expected.label)
+        val original = ui.activity.integration.current
+
+        settingsRow("Open Android Settings").assertHasClickAction().performTouchInput { click(center) }
+        assertTrue("Did not reach system Settings",
+            device.wait(Until.hasObject(By.pkg(systemTarget.packageName).depth(0)), 8000))
+        device.pressBack()
+        assertTrue("Did not return from system Settings",
+            device.wait(Until.hasObject(By.pkg(ui.activity.packageName).depth(0)), 8000))
+        ui.onNodeWithTag("parallax-settings").assertIsDisplayed()
+        ui.onNodeWithTag("parallax-settings").performScrollToNode(hasTestTag("android-autofill-status"))
+        ui.onNodeWithTag("android-autofill-status").assertTextContains(expected.label)
+        ui.onNodeWithText("Back").performTouchInput { click(center) }
+        ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
+        ui.runOnIdle { assertSame(original, ui.activity.integration.current) }
+    }
+
     @Test fun dedicatedSettingsShowsOptionsAndPersistsChanges() {
         val library = Library.get(ui.activity)
         openSettings()
@@ -363,6 +387,8 @@ class IntegrationTest {
         val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000)) {
             "The browser did not enter its private profile"
         }
+        assertFalse("Password settings must not be offered in a private session",
+            device.hasObject(By.text("Settings")))
         end.click()
         ui.waitUntil(8000) { frontActivity().contains(".MainActivity ") }
         assertTrue(device.wait(Until.gone(By.text("End private session")), 8000))
