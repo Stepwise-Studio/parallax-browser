@@ -57,6 +57,12 @@ class DeviceCheck {
                 <main style="display:block;min-height:2600px">Top of page</main>
                 <a id="last" href="#last" onclick="event.preventDefault();document.title='Final link tapped'"
                     style="display:block;padding:8px;line-height:26px;color:$text">Last test link</a>
+                <script>
+                    window.lastPointer = null;
+                    document.addEventListener('pointerdown', e => {
+                        window.lastPointer = [e.target.id, e.clientX, e.clientY];
+                    }, true);
+                </script>
             </body>""", path = if (background == "#f5fcff") "chrome-light" else "chrome-dark")
             waitUntil(5000) { page.progress == 100 && page.web.canScrollVertically(1) }
             instrumentation.runOnMainSync {
@@ -75,25 +81,51 @@ class DeviceCheck {
             waitUntil(5000) { page.atDocumentEnd }
             assertTrue("Floating toolbar still covers the document end",
                 device.wait(Until.gone(By.desc("Page actions")), 5000))
-            val tapResult = java.util.concurrent.ArrayBlockingQueue<android.graphics.Point>(1)
+            val visible = java.util.concurrent.CountDownLatch(1)
             instrumentation.runOnMainSync {
-                val location = IntArray(2)
-                page.web.getLocationOnScreen(location)
-                val viewWidth = page.web.width
-                page.web.evaluateJavascript("""(() => {
-                    const r = document.querySelector('#last').getBoundingClientRect();
-                    return [r.left + 40, r.top + r.height / 2, window.innerWidth];
-                })()""") { value ->
-                    val point = org.json.JSONArray(value)
-                    val scale = viewWidth / point.getDouble(2)
-                    tapResult.offer(android.graphics.Point(
-                        location[0] + (point.getDouble(0) * scale).toInt(),
-                        location[1] + (point.getDouble(1) * scale).toInt()))
-                }
+                page.web.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) = visible.countDown()
+                })
             }
-            val tap = requireNotNull(tapResult.poll(4, java.util.concurrent.TimeUnit.SECONDS))
-            assertTrue("Could not tap last link on $background", device.click(tap.x, tap.y))
-            waitUntil(5000) { page.title == "Final link tapped" }
+            assertTrue("The final WebView frame did not settle",
+                visible.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            fun js(code: String): String {
+                val results = java.util.concurrent.ArrayBlockingQueue<String>(1)
+                instrumentation.runOnMainSync {
+                    page.web.evaluateJavascript(code) { results.offer(it ?: "null") }
+                }
+                return requireNotNull(results.poll(4, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            val target = org.json.JSONArray(js("""(() => {
+                const r = document.querySelector('#last').getBoundingClientRect();
+                const x = (r.left + r.right) / 2;
+                const y = (r.top + r.bottom) / 2;
+                return [x, y, window.innerWidth, window.innerHeight, document.elementFromPoint(x, y)?.id || ''];
+            })()"""))
+            assertEquals("Final link is not hit-testable in the painted viewport: $target",
+                "last", target.getString(4))
+            val location = IntArray(2)
+            val webBounds = android.graphics.Rect()
+            var scale = 0.0
+            instrumentation.runOnMainSync {
+                page.web.getLocationOnScreen(location)
+                assertTrue(page.web.getGlobalVisibleRect(webBounds))
+                scale = page.web.width / target.getDouble(2)
+            }
+            val x = location[0] + (target.getDouble(0) * scale).toInt()
+            val y = location[1] + (target.getDouble(1) * scale).toInt()
+            assertTrue("Fixture tap ($x,$y) outside $webBounds for $target", webBounds.contains(x, y))
+            assertTrue("Could not dispatch the final-link tap on $background", device.click(x, y))
+            val deadline = android.os.SystemClock.elapsedRealtime() + 6000
+            var tapState: org.json.JSONArray
+            do {
+                tapState = org.json.JSONArray(js("[document.title, window.lastPointer]"))
+                if (tapState.getString(0) == "Final link tapped") break
+                Thread.sleep(160)
+            } while (android.os.SystemClock.elapsedRealtime() < deadline)
+            assertEquals("Tap did not reach the final link: viewport=$target screen=($x,$y) state=$tapState",
+                "Final link tapped", tapState.getString(0))
             instrumentation.runOnMainSync { page.web.scrollTo(0, 0) }
             assertTrue(device.wait(Until.hasObject(By.desc("Page actions")), 5000))
         }
