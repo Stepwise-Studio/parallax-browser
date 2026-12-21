@@ -15,6 +15,8 @@ data class Tab(@PrimaryKey val id: String = UUID.randomUUID().toString(),
     val url: String = "", val title: String = "", val active: Boolean = false,
     val touched: Long = System.currentTimeMillis(), val position: Int = 0)
 
+internal const val HISTORY_KIND = "History"
+
 @Entity(primaryKeys = ["kind","url"])
 data class Link(val kind: String, val url: String, val title: String,
     val time: Long = System.currentTimeMillis())
@@ -29,6 +31,7 @@ interface LibraryDao {
         insert(tabs)
     }
     @Query("SELECT * FROM Link ORDER BY time DESC") fun links(): Flow<List<Link>>
+    @Query("SELECT * FROM Link WHERE kind=:kind ORDER BY time DESC") fun linksOfKind(kind: String): Flow<List<Link>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun save(link: Link)
     @Delete suspend fun remove(link: Link)
     @Query("DELETE FROM Link WHERE kind=:kind") suspend fun clear(kind: String)
@@ -63,6 +66,17 @@ class Library(context: Context) {
     }
     fun remove(link: Link) { scope.launch { dao.remove(link) } }
     fun clear(kind: String) { scope.launch { dao.clear(kind) } }
+
+    internal fun browsingHistory(): Flow<List<Link>> =
+        if (privateSession) flowOf(emptyList()) else dao.linksOfKind(HISTORY_KIND)
+
+    internal fun removeHistory(link: Link) {
+        if (!privateSession && link.kind == HISTORY_KIND) remove(link)
+    }
+
+    internal fun clearHistory() {
+        if (!privateSession) clear(HISTORY_KIND)
+    }
     fun persist(tabs: List<Tab>) {
         if (privateSession) return
         scope.launch { lock.withLock { dao.replace(tabs) } }

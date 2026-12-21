@@ -354,6 +354,82 @@ class IntegrationTest {
         assertTrue("Private destination entered normal history", links.none { it.url.contains("private-drawer.fixture.test") })
     }
 
+    @Test fun historyGroupsSearchesReopensAndDeletesOnlyHistory() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val page = ui.activity.integration.current!!
+        val library = page.library
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val sameDay = today.atStartOfDay(zone).plusMinutes(25).toInstant().toEpochMilli()
+        val priorDay = today.minusDays(1).atStartOfDay(zone).plusMinutes(25).toInstant().toEpochMilli()
+        val recent = Link(HISTORY_KIND, "https://logs.fixture.test/recent", "Alder release notes", sameDay)
+        val previous = Link(HISTORY_KIND, "https://docs.fixture.test/prior", "Birch audit", priorDay)
+        val keptBookmark = previous.copy(kind = "Bookmarks", title = "Saved Birch link")
+        runBlocking {
+            for (row in listOf(previous, keptBookmark, recent)) library.dao.save(row)
+        }
+        fun openHistory() {
+            ui.onNodeWithContentDescription("Page actions").performClick()
+            ui.onNodeWithText("History").performClick()
+            ui.onNodeWithTag("parallax-history").assertIsDisplayed()
+        }
+        openHistory()
+        ui.onNodeWithText("Today").assertIsDisplayed()
+        ui.onNodeWithText("Yesterday").assertIsDisplayed()
+        ui.onNodeWithText("Alder release notes").assertIsDisplayed()
+        ui.onNodeWithText("Birch audit").assertIsDisplayed()
+
+        val search = ui.onNodeWithTag("history-query").performClick()
+        search.performTextInput("  DOCS Birch  ")
+        ui.onNodeWithText("Birch audit").assertIsDisplayed()
+        ui.onNodeWithText("Alder release notes").assertDoesNotExist()
+        search.performTextReplacement("does-not-match")
+        ui.onNodeWithText("No results").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear history search").performClick()
+        ui.onNodeWithContentDescription("Remove Birch audit from history").performClick()
+        val afterRemove = runBlocking {
+            withTimeout(5000) { library.dao.links().first { rows -> rows.none { it == previous } } }
+        }
+        assertTrue("Deleting history should keep the bookmark for the same URL", keptBookmark in afterRemove)
+        ui.onNodeWithText("Birch audit").assertDoesNotExist()
+
+        ui.runOnIdle {
+            val original = page.web.webViewClient
+            page.web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
+                    if (req.url.host == "logs.fixture.test") android.webkit.WebResourceResponse("text/html", "utf-8",
+                        "<!doctype html><title>Reopened fixture</title><main>Local visit</main>".byteInputStream())
+                    else original.shouldInterceptRequest(v, req)
+                override fun onPageStarted(v: android.webkit.WebView, u: String?, icon: android.graphics.Bitmap?) =
+                    original.onPageStarted(v, u, icon)
+                override fun onPageFinished(v: android.webkit.WebView, u: String?) = original.onPageFinished(v, u)
+            }
+        }
+        ui.onNodeWithText("Alder release notes").performClick()
+        ui.onNodeWithTag("parallax-history").assertDoesNotExist()
+        ui.waitUntil(10000) {
+            ui.activity.integration.current === page && page.address == recent.url &&
+                page.title == "Reopened fixture" && page.progress == 100
+        }
+        runBlocking {
+            withTimeout(5000) { library.dao.links().first { rows ->
+                rows.any { it.kind == HISTORY_KIND && it.url == recent.url && it.title == "Reopened fixture" }
+            } }
+        }
+
+        openHistory()
+        ui.onNodeWithText("Clear history").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Reopened fixture").assertIsDisplayed()
+        ui.onNodeWithText("Clear history").performClick()
+        ui.onNodeWithText("Clear history now").performClick()
+        val afterClear = runBlocking {
+            withTimeout(5000) { library.dao.links().first { rows -> rows.none { it.kind == HISTORY_KIND } } }
+        }
+        assertTrue("Clearing history should not clear bookmarks", keptBookmark in afterClear)
+        ui.onNodeWithText("No browsing history").assertIsDisplayed()
+    }
+
     @Test fun chooserAndDenials() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val previous = ui.activity.integration.current

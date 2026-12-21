@@ -242,7 +242,7 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
                     val css = Filters.rules.selectors.joinToString(",") + "{display:none!important}"
                     view.evaluateJavascript("(()=>{const s=document.createElement('style');s.textContent='$css';document.head?.append(s)})()",null)
                 }
-                if (url == address && !stopped) library.save(Link("History", address, view.title.orEmpty()))
+                if (url == address && !stopped) library.save(Link(HISTORY_KIND, address, view.title.orEmpty()))
             }
         }
         webChromeClient = integration.chrome(this@Page)
@@ -251,6 +251,8 @@ class Page(private val context: Context, val library: Library, val initial: Tab 
         }
     }
 }
+
+private enum class BrowserPanel { Settings, History }
 
 @Composable
 private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
@@ -265,7 +267,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
     val bridge = (context as MainActivity).integration
     SideEffect { bridge.current = page }
     var overview by remember { mutableStateOf(false) }
-    var settingsVisible by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<BrowserPanel?>(null) }
     var tabSearchVisible by remember { mutableStateOf(false) }
 
     fun openFromSearch(address: String?, privately: Boolean) {
@@ -293,7 +295,7 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             pages.add(page)
         }
         overview = false
-        settingsVisible = false
+        panel = null
         tabSearchVisible = false
         page.open(url)
     }
@@ -320,21 +322,28 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             pages.forEach { it.release() }
         }
     }
-    BackHandler(tabSearchVisible || settingsVisible || overview || page.back) {
+    BackHandler(tabSearchVisible || panel != null || overview || page.back) {
         when {
             tabSearchVisible -> tabSearchVisible = false
-            settingsVisible -> settingsVisible = false
+            panel != null -> panel = null
             overview -> overview = false
             else -> page.web.goBack()
         }
     }
-    val edgeWeb = !settingsVisible && !overview && !page.rendererLost && page.address.isNotEmpty()
+    val edgeWeb = panel == null && !overview && !page.rendererLost && page.address.isNotEmpty()
     val safeSides = WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
     val safeArea = WindowInsets.safeDrawing.only(if (edgeWeb) safeSides else safeSides + WindowInsetsSides.Top)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .windowInsetsPadding(safeArea).imePadding()) {
-        if (settingsVisible) {
-            BrowserSettings(page, onBack = { settingsVisible = false })
+        if (panel == BrowserPanel.Settings) {
+            BrowserSettings(page, onBack = { panel = null })
+        } else if (panel == BrowserPanel.History) {
+            BrowserHistory(library, onBack = { panel = null }, onOpen = { address ->
+                if (address.startsWith("https://") && destination(address) == address) {
+                    panel = null
+                    page.open(address)
+                }
+            })
         } else if (overview) {
             Cards(pages, page, select = {
                 page = it
@@ -389,7 +398,8 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
             key(page.address.isEmpty()) {
                 Bar(page, Modifier.align(Alignment.BottomCenter), frost,
                     showTabs = { overview = true },
-                    showSettings = { settingsVisible = true },
+                    showSettings = { panel = BrowserPanel.Settings },
+                    showHistory = { panel = BrowserPanel.History },
                     newTab = { tabSearchVisible = true },
                     switchTab = { step ->
                         pages.getOrNull(pages.indexOf(page) + step)?.let { page = it }
@@ -468,7 +478,8 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: () -> Unit,
-                showSettings: () -> Unit, newTab: () -> Unit, switchTab: (Int) -> Unit) {
+                showSettings: () -> Unit, showHistory: () -> Unit, newTab: () -> Unit,
+                switchTab: (Int) -> Unit) {
     val prompt = if (privateSession) "Private search" else if (LocalDensity.current.fontScale > 1.25f) "Search" else "Search or enter address"
     val selection = LocalBrowserSelection.current
     val ink = MaterialTheme.colorScheme.onSurface
@@ -598,7 +609,7 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                 else Icon(painterResource(R.drawable.hugeicons_more_vertical), "Page actions")
             }
             }
-            BrowserMenu(page, menu, showTabs, showSettings) { menu = false }
+            BrowserMenu(page, menu, showTabs, showSettings, showHistory) { menu = false }
 
         }
     }
