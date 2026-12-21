@@ -134,7 +134,7 @@ class IntegrationTest {
         ui.onNodeWithText("Tabs").assertIsDisplayed().performClick()
         checkTarget("Close new tab").performClick()
         val original = ui.activity.integration.current
-        checkTarget("New tab").performClick()
+        checkTarget("New tab").performTouchInput { click(center) }
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
     }
 

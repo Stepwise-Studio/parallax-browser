@@ -410,7 +410,7 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         tab.icon?.let { Image(it.asImageBitmap(),null,Modifier.padding(start=12.dp).size(20.dp)) }
                         Text(tab.title.ifBlank { "New tab" }, Modifier.weight(1f).padding(start = 18.dp), maxLines = 1)
-                        IconButton({ close(tab) }) { Icon(painterResource(R.drawable.hugeicons_cancel_01), "Close " + tab.title.ifBlank { "new tab" }) }
+                        IconButton({ close(tab) }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_cancel_01), "Close " + tab.title.ifBlank { "new tab" }) }
                     }
                     Box(Modifier.fillMaxSize().clickable(onClickLabel = "Open tab") { select(tab) }, contentAlignment = Alignment.Center) {
                         if (preview != null) Image(preview, tab.title.ifBlank { "Page preview" }, Modifier.fillMaxSize(),
@@ -556,7 +556,7 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
             }
         }
         if (!editing) FrostControl(frost, Modifier.size(52.dp)) {
-            IconButton(newTab) { Icon(painterResource(R.drawable.hugeicons_add_01), "New tab") }
+            IconButton(newTab, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_add_01), "New tab") }
         }
         Box {
             FrostControl(if (editing) null else frost, Modifier.size(52.dp)) {
@@ -566,7 +566,7 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
                     page.web.stopLoading()
                     page.progress = 100
                 } else menu = true
-            }) {
+            }, Modifier.size(48.dp)) {
                 if (editing || page.progress < 100) Icon(painterResource(R.drawable.hugeicons_cancel_01), if (editing) "Cancel editing" else "Stop loading")
                 else Icon(painterResource(R.drawable.hugeicons_more_vertical), "Page actions")
             }
