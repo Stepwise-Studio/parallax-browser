@@ -174,28 +174,11 @@ class IntegrationTest {
     }
 
     private fun dragTabGripRight(id: String) {
-        val bounds = ui.onNodeWithTag("recent-tab-grip-$id", useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val origin = IntArray(2)
-        ui.runOnIdle { ui.activity.window.decorView.getLocationOnScreen(origin) }
-        val x = origin[0] + bounds.center.x
-        val y = origin[1] + bounds.center.y
-        val instrument = InstrumentationRegistry.getInstrumentation()
-        val downTime = android.os.SystemClock.uptimeMillis()
-        fun send(action: Int, at: Float) {
-            val event = android.view.MotionEvent.obtain(
-                downTime, android.os.SystemClock.uptimeMillis(), action, at, y, 0
-            ).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }
-            try { instrument.sendPointerSync(event) } finally { event.recycle() }
-        }
-        send(android.view.MotionEvent.ACTION_DOWN, x)
         val distance = tabCard(id).fetchSemanticsNode().boundsInRoot.width * .37f
-        for (step in 1..12) {
-            android.os.SystemClock.sleep(22)
-            send(android.view.MotionEvent.ACTION_MOVE, x + distance * step / 12f)
-        }
-        send(android.view.MotionEvent.ACTION_UP, x + distance)
-        ui.waitForIdle()
+        ui.onNodeWithTag("recent-tab-grip-$id", useUnmergedTree = true)
+            .assertIsDisplayed().performTouchInput {
+                swipe(center, center + Offset(distance, 0f), 350L)
+            }
     }
 
     @Test fun recentTabSwipesPageCloseAndReorderWithoutLosingSavedOrder() {
