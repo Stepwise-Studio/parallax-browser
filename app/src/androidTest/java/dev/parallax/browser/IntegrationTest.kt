@@ -257,6 +257,67 @@ class IntegrationTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun homeAsciiArtRespectsMotionAndKeepsSearchAndFavouritesUsable() {
+        ui.waitUntil(10000) { ui.activity.integration.current != null }
+        val page = ui.activity.integration.current!!
+        val url = "https://home-art.fixture.test/"
+        val title = "Favourite fixture page"
+        if (InstrumentationRegistry.getArguments().getString("compact") == "true") {
+            assertTrue("The compact run did not use a narrow screen",
+                ui.activity.resources.configuration.screenWidthDp < 360)
+        }
+        val expectsMotion = ui.runOnIdle { android.animation.ValueAnimator.areAnimatorsEnabled() }
+        if (InstrumentationRegistry.getArguments().getString("motion") != null) {
+            assertEquals(InstrumentationRegistry.getArguments().getString("motion") == "true", expectsMotion)
+        }
+
+        val art = ui.onNodeWithTag("home-ascii-art").assertIsDisplayed()
+        fun frame(): IntArray {
+            val map = art.captureToImage().toPixelMap()
+            return IntArray(map.width * map.height) { i -> map[i % map.width, i / map.width].toArgb() }
+        }
+        val map = art.captureToImage().toPixelMap()
+        var glyphPixels = 0
+        fun contrast(a: Int, b: Int) = listOf(0, 8, 16).maxOf { shift ->
+            kotlin.math.abs((a ushr shift and 255) - (b ushr shift and 255))
+        }
+        for (y in 0 until map.height) for (x in 0 until map.width) {
+            if (contrast(map[x, y].toArgb(), map[0, y].toArgb()) > 18) glyphPixels++
+        }
+        assertTrue("The ASCII glyphs did not render inside the art area", glyphPixels > 25)
+        val before = frame()
+        var moved = false
+        repeat(7) {
+            if (!moved) {
+                android.os.SystemClock.sleep(190)
+                moved = !before.contentEquals(frame())
+            }
+        }
+        assertEquals("Rendered art disagrees with Android's animation preference", expectsMotion, moved)
+
+        ui.onNodeWithTag("browser-address").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Search or enter address").assertIsFocused()
+        ui.onNodeWithContentDescription("Cancel editing").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            val original = page.web.webViewClient
+            page.web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) =
+                    if (request.url.host == "home-art.fixture.test") android.webkit.WebResourceResponse(
+                        "text/html", "utf-8", "<!doctype html><title>Local art fixture</title><p>Local</p>".byteInputStream()
+                    ) else original.shouldInterceptRequest(view, request)
+                override fun onPageStarted(view: android.webkit.WebView, url: String?, icon: android.graphics.Bitmap?) =
+                    original.onPageStarted(view, url, icon)
+                override fun onPageFinished(view: android.webkit.WebView, url: String?) = original.onPageFinished(view, url)
+            }
+        }
+        runBlocking { page.library.dao.save(Link("Favourites", url, title)) }
+        ui.waitUntil(6000) { ui.onAllNodes(hasText(title)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(title).assertIsDisplayed().assertHasClickAction().performClick()
+        ui.waitUntil(8000) { page.address == url && page.title == "Local art fixture" }
+        art.assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun addressSelectionColorsAreRenderedAndEditableInBothThemes() {
         val value = "PARALLAX TEST FIELD"
         val title = "Search or enter address"
