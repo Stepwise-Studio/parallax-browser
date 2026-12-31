@@ -48,13 +48,37 @@ class BrowserApp : Application() {
 
 private const val privateNavigation = "dev.parallax.browser.PRIVATE_NAVIGATION"
 private const val privateAddress = "dev.parallax.browser.PRIVATE_ADDRESS"
+private const val privateEditorRequest = "dev.parallax.browser.PRIVATE_EDITOR"
+internal const val NORMAL_EDITOR_REQUEST = "dev.parallax.browser.NORMAL_EDITOR"
 
-internal fun Context.openPrivateBrowser(address: String? = null) {
-    if (Build.VERSION.SDK_INT < 28) return
+internal fun Context.openPrivateBrowser(address: String? = null, focusEditor: Boolean = false) {
+    if (Build.VERSION.SDK_INT < 28 || privateSession) return
+    // The mode-eye request is deliberately a different action with no address extra.
+    require(!focusEditor || address == null)
     val launch = Intent(this, PrivateActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    if (address != null) launch.setAction(privateNavigation).putExtra(privateAddress, address)
-    startActivity(launch)
+    when {
+        focusEditor -> launch.action = privateEditorRequest
+        address != null -> launch.setAction(privateNavigation).putExtra(privateAddress, address)
+    }
+    if (focusEditor) launchBrowserMode(launch) else startActivity(launch)
+}
+
+/** Return to the existing normal task; preserve the secure isolated private task
+ * until its explicit End private session action (or Android process death).
+ * No URL, query, history, bitmap or browser data crosses tasks. */
+internal fun Context.returnToNormalBrowser(focusEditor: Boolean = false) {
+    if (!privateSession) return
+    val launch = Intent(this, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    if (focusEditor) launch.action = NORMAL_EDITOR_REQUEST
+    launchBrowserMode(launch)
+}
+
+private fun Context.launchBrowserMode(intent: Intent) {
+    val options = android.app.ActivityOptions.makeCustomAnimation(this,
+        R.anim.parallax_mode_enter, R.anim.parallax_mode_exit)
+    startActivity(intent, options.toBundle())
 }
 
 class PrivateActivity : MainActivity() {
@@ -71,6 +95,13 @@ class PrivateActivity : MainActivity() {
     }
 
     private fun receivePrivateAddress(intent: Intent) {
+        if (intent.action == privateEditorRequest) {
+            // Non-exported private Activity. Consume only a one-shot focus request.
+            intent.action = null
+            intent.removeExtra(privateAddress)
+            requestBlankEditor()
+            return
+        }
         if (intent.action != privateNavigation) return
         val address = intent.getStringExtra(privateAddress)
         intent.removeExtra(privateAddress)

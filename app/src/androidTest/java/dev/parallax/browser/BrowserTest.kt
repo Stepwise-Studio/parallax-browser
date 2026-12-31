@@ -31,10 +31,16 @@ class BrowserTest {
     @Test fun libraryControls() {
         ui.waitUntil(10000) { ui.onAllNodesWithContentDescription("Page actions").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Page actions").performClick()
-        ui.onNodeWithText("Settings").performScrollTo().performClick()
-        ui.onNodeWithText("Engine").performClick()
+        chooseExpandedAction(ui, "Settings")
+        ui.onNodeWithTag("parallax-settings").assertIsDisplayed()
+        ui.onNodeWithText("Search engine").performClick()
         ui.waitUntil(5000) { ui.onAllNodesWithText("DuckDuckGo").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Engine").performClick()
-        ui.onNodeWithText("Engine").performClick()
+        ui.onNodeWithText("DuckDuckGo").assertIsDisplayed().performTouchInput { click(center) }
+        ui.waitUntil(5000) { Library.get(ui.activity).prefs.value["Engine"] == "DuckDuckGo" }
+        ui.onNodeWithText("Search engine").assertTextContains("DuckDuckGo").performClick()
+        ui.onNodeWithText("Google").assertIsDisplayed().performTouchInput { click(center) }
+        ui.waitUntil(5000) { Library.get(ui.activity).prefs.value["Engine"] == "Google" }
+        ui.onNodeWithContentDescription("Back").assertIsDisplayed().performTouchInput { click(center) }
+        ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
     }
 }

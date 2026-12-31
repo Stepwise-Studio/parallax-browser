@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark navigation icons become available in API 27. -->
+    <style name="Theme.Parallax.Navigation" parent="Theme.Parallax.Base">
+        <item name="android:navigationBarColor">@color/parallax_launch_background</item>
+        <item name="android:windowLightNavigationBar">@bool/parallax_launch_light_bars</item>
+    </style>
+    <style name="Theme.Parallax" parent="Theme.Parallax.Navigation"/>
+</resources>

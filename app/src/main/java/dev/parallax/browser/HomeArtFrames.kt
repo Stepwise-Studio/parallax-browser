@@ -1,50 +1,100 @@
 package dev.parallax.browser
 
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
+import java.io.DataInputStream
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
 
-internal const val homeArtPeriod = 64
-internal const val homeArtFrameMillis = 180L
+internal const val homeArtworkPreferenceKey = "appearance.home_artwork"
+internal const val homeArtPeriod = 48
+internal const val homeArtFrameMillis = 120L
+internal const val homeArtRowEm = 1.02f
+internal const val homeArtGlyphEm = .60f
+
+/** Selection IDs are stable; previous rejected-art IDs safely migrate to Jovian Tempest. */
+internal enum class HomeArtwork(val id: String, val title: String, val subtitle: String) {
+    RINGS("rings", "Rings of Vesper", "A ringed world and drifting moons"),
+    CRESCENT("crescent", "The Terminator", "A cratered, half-lit world"),
+    TEMPEST("tempest", "Jovian Tempest", "Turbulent planetary belts and orbiting moons"),
+    ECLIPSE("eclipse", "Syzygy", "A stellar eclipse and its corona");
+
+    companion object {
+        val Default = TEMPEST
+        fun fromId(id: String?): HomeArtwork = entries.firstOrNull { it.id == id } ?: Default
+    }
+}
 
 internal fun homeArtShouldAnimate(visible: Boolean, resumed: Boolean, motionAllowed: Boolean) =
     visible && resumed && motionAllowed
 
-// An original orbital chart. The ring and crescent are fixed; a small moon and a few stars move.
-internal fun homeArtFrame(columns: Int, rows: Int, frame: Int): List<String> {
-    require(columns > 0 && rows > 0)
-    val phase = Math.floorMod(frame, homeArtPeriod)
-    val angle = 2 * PI * phase / homeArtPeriod
-    val moonX = .77 * cos(angle)
-    val moonY = .29 * sin(angle) - .25 * moonX
-    return List(rows) { row ->
-        buildString(columns) {
-            for (column in 0 until columns) {
-                val x = 2.0 * (column + .5) / columns - 1
-                val y = 1.3 * (row + .5) / rows - .65
-                val planet = hypot(x + .12, y - .01)
-                val ringY = y + .25 * x
-                val orbit = hypot(x / .77, ringY / .29)
-                val lit = x + .12 - y * .42
-                val grain = (column * 37 + row * 71 + column * row * 13) % 101
-                append(
-                    when {
-                        hypot(x - moonX, y - moonY) < .049 && (planet >= .37 || sin(angle) > 0) -> 'o'
-                        abs(orbit - 1) < .073 && (planet >= .37 || ringY > .13) ->
-                            if (ringY > 0) '-' else '.'
-                        abs(planet - .37) < .030 && lit > -.19 ->
-                            if (lit < .05) ':' else if (y < 0) '/' else 92.toChar()
-                        planet < .37 && lit > .13 && grain % 5 == 0 -> '+'
-                        planet < .37 && lit > -.03 && grain % 4 == 0 -> ':'
-                        planet < .37 && grain % 9 == 0 -> '.'
-                        planet >= .41 && grain == 3 -> if ((phase / 8 + row) % 3 == 0) '*' else '.'
-                        planet >= .44 && (grain == 0 || grain == 7 || grain == 19) -> '.'
-                        else -> ' '
+internal class HomeArtGrid(
+    val columns: Int,
+    val rows: Int,
+    private val frames: List<List<String>>,
+) {
+    val frameCount: Int get() = frames.size
+    fun frame(index: Int): List<String> = frames[Math.floorMod(index,frameCount)]
+}
+
+/** Procedural glyphs only, from scripts/generate_home_art.py; no raster or external assets. */
+internal class HomeArtFrames(val grids: List<HomeArtGrid>) {
+    fun choose(widthDp: Float, heightDp: Float): HomeArtGrid {
+        // Readability beats density on narrow devices; preview has only one small grid.
+        return grids.lastOrNull {
+            minOf(widthDp / (it.columns * homeArtGlyphEm),
+                heightDp / (it.rows * homeArtRowEm + .4f)) >= 6.3f
+        } ?: grids.first()
+    }
+
+    companion object {
+        private val dimensions = listOf(48 to 13,64 to 17,96 to 25)
+        private const val allowedGlyphs = " .,:;-=+*#%@oO0/\\|!"
+        fun read(input: InputStream, previewOnly: Boolean = false): HomeArtFrames =
+            DataInputStream(GZIPInputStream(input.buffered())).use { source ->
+                val magic=ByteArray(8)
+                source.readFully(magic)
+                require(magic.decodeToString()=="PARASC02")
+                require(source.readUnsignedByte()==dimensions.size)
+                val result=ArrayList<HomeArtGrid>(if(previewOnly) 1 else dimensions.size)
+                for ((expectedColumns,expectedRows) in dimensions) {
+                    val columns=source.readUnsignedByte()
+                    val rows=source.readUnsignedByte()
+                    val frames=source.readUnsignedByte()
+                    require(columns==expectedColumns && rows==expectedRows && frames==homeArtPeriod)
+                    val count=if(previewOnly) 1 else frames
+                    val cells=ByteArray(columns)
+                    val text=List(count) {
+                        List(rows) {
+                            source.readFully(cells)
+                            require(cells.all { it.toInt().toChar() in allowedGlyphs })
+                            cells.decodeToString()
+                        }
                     }
-                )
+                    result.add(HomeArtGrid(columns,rows,text))
+                    if(previewOnly) return@use HomeArtFrames(result)
+                }
+                require(source.read()==-1) { "Trailing ASCII artwork data" }
+                HomeArtFrames(result)
             }
+
+        // Cosmetic resources never prevent opening a tab. A restrained ASCII world
+        // is solely a corruption fallback, not a fourth/fifth selectable art.
+        fun fallback(): HomeArtFrames {
+            val rows=listOf(
+                "        .                 .          *          ",
+                "              .         .                        ",
+                "                    .--.                         ",
+                "                 .-+###*=.                      ",
+                "                 +#%@#+-:.                      ",
+                "        .        #%@#*=: .            .         ",
+                "                 +#*+=:.                        ",
+                "                 .-=-:..                        ",
+                "          .          '..                .       ",
+                "   *                    .                       ",
+                "                                    .           ",
+                "                            .                   ",
+                "              .                         .       ",
+            ).map { it.take(48).padEnd(48,' ') }
+            return HomeArtFrames(listOf(HomeArtGrid(48,13,listOf(rows))))
         }
     }
 }

@@ -27,8 +27,9 @@ internal data class BrowserSelectionPalette(val inkArgb: Int, val fillArgb: Int)
     }
 }
 
-internal fun browserSelection(dark: Boolean): BrowserSelectionPalette =
-    if (dark) BrowserSelectionPalette(0xff6ab0ff.toInt(), 0xff173656.toInt())
-    else BrowserSelectionPalette(0xff005bc8.toInt(), 0xffddebff.toInt())
+internal fun browserSelection(dark: Boolean): BrowserSelectionPalette {
+    val p = if (dark) parallaxDark else parallaxLight
+    return BrowserSelectionPalette(p.selectionInk, p.selectionFill)
+}
 
 internal val LocalBrowserSelection = staticCompositionLocalOf { browserSelection(dark = false) }

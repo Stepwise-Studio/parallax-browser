@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallax synthetic fixture</title>
+<style>
+  :root { font-family: sans-serif; color: #13243a; background: #eff6ff; }
+  :root.dark { color: #edf3fc; background: #14233a; }
+  :root.mixed { background: linear-gradient(#f8e9d8, #f8e9d8 35%, #28384e 60%, #eff6ff); }
+  body { margin: 0; }
+  header, section { padding: 16px; }
+  h1 { font-size: 23px; }
+  button, input, a.action { min-height: 48px; font: inherit; box-sizing: border-box; }
+  button, input { display: block; margin: 10px 0; max-width: 100%; }
+  a.action { display: flex; align-items: center; justify-content: center; padding: 12px;
+    margin: 4px 12px; color: #162e62; background: #dbe9ff; border: 1px solid #4363a0; }
+  #spacer { height: 0; }
+  #last { margin-bottom: 2px; }
+  body.fixed #last { position: fixed; left: 0; right: 0; bottom: 16px; }
+  body.fixed #spacer { height: 2100px; }
+  body.long #spacer { height: 3000px; }
+  body.growth.grown #spacer { height: 3600px; }
+  #status { font-weight: 600; }
+</style>
+</head>
+<body>
+<header><h1 id="heading">Synthetic test only</h1><p id="status" aria-live="polite">Ready</p></header>
+<section id="controls"></section>
+<div id="spacer"></div>
+<a id="last" class="action" href="#last">Final test link</a>
+<script>
+'use strict';
+const test = location.pathname.split('/').pop() || 'short';
+const color = new URL(location.href).searchParams.get('theme') || 'light';
+if (['dark','mixed'].includes(color)) document.documentElement.className = color;
+document.body.className = test;
+document.title = 'QA ' + test;
+const controls = document.querySelector('#controls');
+const status = document.querySelector('#status');
+window.qa = {lastPointer: '', lastTrusted: false, taps: 0, state: 'ready'};
+document.addEventListener('pointerdown', e => {window.qa.lastPointer = e.target.id; }, true);
+document.querySelector('#last').addEventListener('click', e => {
+  e.preventDefault();
+  window.qa.lastTrusted = e.isTrusted;
+  window.qa.taps++;
+  window.qa.state = 'final-link-tapped';
+  status.textContent = 'Final link tapped';
+  document.title = 'QA last tapped';
+});
+const button = (id, label, fn) => {
+  const b = document.createElement('button'); b.id = id; b.textContent = label;
+  b.addEventListener('click', fn); controls.append(b); return b;
+};
+if (test === 'short') {
+  const top = document.createElement('button'); top.id = 'top-edge';
+  top.textContent = 'Top edge action';
+  top.style.cssText = 'margin:0;width:100%;min-height:48px';
+  top.addEventListener('click', e => {
+    window.qa.topTrusted = e.isTrusted; window.qa.state = 'top-edge-tapped';
+  });
+  document.body.insertBefore(top, document.body.firstChild);
+}
+if (test === 'growth') button('grow','Grow document', () => {
+  document.body.classList.add('grown'); window.qa.state = 'grown';
+});
+if (test === 'form') {
+  const field = document.createElement('input'); field.id = 'entry';
+  field.setAttribute('aria-label','Synthetic input'); field.autocomplete = 'off';
+  controls.append(field);
+  button('save','Save synthetic form', () => {
+    window.qa.state = 'form:' + field.value; status.textContent = window.qa.state;
+  });
+  button('location','Request test location', () => navigator.geolocation.getCurrentPosition(
+    () => {window.qa.state = 'unexpected-grant';},
+    e => {window.qa.state = 'denied:' + e.code;},
+    {timeout: 10000, maximumAge: 0}));
+}
+if (test === 'spa') button('push','SPA detail', () => {
+  history.pushState({}, '', '/page/spa-detail');
+  document.title = 'QA SPA detail'; window.qa.state = 'spa-detail'; status.textContent = 'SPA detail';
+});
+if (test === 'redirect') button('redirect','Client redirect', () => {
+  location.replace('/page/destination?source=client-redirect');
+});
+if (test === 'subresource') {
+  const image = document.createElement('img');
+  image.alt = 'Deliberately unavailable synthetic image'; image.src = '/missing-image';
+  image.onerror = () => {window.qa.state = 'subresource-failed';};
+  controls.append(image);
+}
+if (test === 'storage') {
+  button('seed','Seed synthetic storage', () => {
+    localStorage.setItem('parallax_qa', 'normal-only-marker');
+    document.cookie = 'parallax_qa=normal-only-marker; Path=/; Secure; SameSite=Lax';
+    window.qa.state = 'stored';
+  });
+}
+window.qa.storage = () => [localStorage.getItem('parallax_qa'), document.cookie.includes('parallax_qa=normal-only-marker')];
+</script>
+</body>
+</html>

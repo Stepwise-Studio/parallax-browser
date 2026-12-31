@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="parallax_launch_background">#111113</color>
+    <color name="parallax_launch_accent">#78B5FF</color>
+    <bool name="parallax_launch_light_bars">false</bool>
+</resources>

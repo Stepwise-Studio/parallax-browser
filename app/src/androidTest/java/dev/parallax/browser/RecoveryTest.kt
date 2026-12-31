@@ -12,15 +12,30 @@ class RecoveryTest {
     @Test fun rendererExit() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val page = ui.activity.integration.current!!
+        val target = "https://recovery.fixture.test/"
+        val html = "<!doctype html><title>Recovery fixture</title><main>Local recovery check</main>"
         ui.runOnIdle {
             assertTrue(page.web.settings.safeBrowsingEnabled)
-            page.address = "https://example.org/"
-            page.web.loadDataWithBaseURL(page.address,"<title>Recovery fixture</title>OK","text/html","UTF-8",page.address)
+            installFixture(page.web,"recovery.fixture.test",html)
+            page.open(target)
         }
-        ui.waitUntil(10000) { page.title == "Recovery fixture" }
-        ui.runOnIdle { assertTrue(page.web.webViewRenderProcess!!.terminate()) }
-        ui.waitUntil(10000) { page.rendererLost }
-        ui.onNodeWithText("Reload page").performClick()
-        ui.waitUntil(10000) { !page.rendererLost && page.live != null }
+        ui.waitUntil(12000) { fixtureReady(page,target,"Recovery fixture") }
+        val lost = ui.runOnIdle { page.live!! }
+        ui.runOnIdle { assertTrue(lost.webViewRenderProcess!!.terminate()) }
+        ui.waitUntil(10000) { page.rendererLost && page.navigation.failure == NavigationFailure.RendererGone &&
+            page.live == null && page.integration.fullscreen == null }
+        ui.onNodeWithText("This page stopped responding").assertIsDisplayed()
+        ui.onNodeWithText("Reload page").assertIsDisplayed().performTouchInput { click(center) }
+        ui.waitUntil(10000) { !page.rendererLost && page.live != null && page.live !== lost &&
+            page.address == target }
+        // Renderer replacement destroys the old interceptor. The first offline
+        // retry proves a fresh WebView and target; install the responder before
+        // the next synthetic navigation to prove the replacement can really load.
+        ui.runOnIdle {
+            installFixture(page.web,"recovery.fixture.test",html)
+            page.open(target)
+        }
+        ui.waitUntil(12000) { fixtureReady(page,target,"Recovery fixture") }
+        ui.onNodeWithTag("browser-address").assertIsDisplayed().assertHasClickAction()
     }
 }

@@ -44,25 +44,14 @@ class IntegrationTest {
         val address = ui.onNodeWithTag("browser-address")
         val newTab = ui.onNodeWithContentDescription("New tab")
         val actions = ui.onNodeWithContentDescription("Page actions")
+        val tabs = ui.onNodeWithTag("browser-tabs")
         val editor = ui.onNodeWithContentDescription("Search or enter address")
 
         ui.runOnIdle {
-            val original = page.web.webViewClient
-            page.web.webViewClient = object : android.webkit.WebViewClient() {
-                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
-                    if (req.url.host == "toolbar.fixture.test") android.webkit.WebResourceResponse(
-                        "text/html", "utf-8",
-                        ("<!doctype html><meta name=viewport content='width=device-width'>" +
-                            "<title>Scroll fixture</title><main style='height:3000px'>Scroll fixture</main>").byteInputStream()
-                    ) else original.shouldInterceptRequest(v, req)
-
-                override fun onPageStarted(v: android.webkit.WebView, u: String?, icon: android.graphics.Bitmap?) =
-                    original.onPageStarted(v, u, icon)
-
-                override fun onPageFinished(v: android.webkit.WebView, u: String?) {
-                    original.onPageFinished(v, u)
-                    if (u == url) loaded.set(true)
-                }
+            installFixture(page.web,"toolbar.fixture.test",
+                "<!doctype html><meta name=viewport content='width=device-width'>" +
+                    "<title>Scroll fixture</title><main style='height:3000px'>Scroll fixture</main>") {
+                if (it == url) loaded.set(true)
             }
             page.open(url)
         }
@@ -79,16 +68,33 @@ class IntegrationTest {
             page.web.scrollTo(0, (dp * density).toInt())
         }
         fun assertControls(visible: Boolean) {
-            for (node in listOf(address, newTab, actions)) {
+            for (node in listOf(address, newTab, actions, tabs)) {
                 if (visible) node.assertIsDisplayed().assertHasClickAction() else node.assertDoesNotExist()
             }
         }
 
-        check { loaded.get() && page.progress == 100 && page.web.canScrollVertically(1) && page.web.scrollY == 0 }
+        check { loaded.get() && fixtureReady(page,url,"Scroll fixture") &&
+            page.web.canScrollVertically(1) && page.web.scrollY == 0 }
         assertControls(true)
         scroll(520)
         check { page.compact && !page.atDocumentEnd }
         assertControls(false)
+        // Comparison-only runs use exactly the old scroll/typing/paging sequence
+        // (520, 420, 650, 0) to compare baseline and candidate. Full acceptance
+        // also exercises the approved new independent compact restore action.
+        val comparisonOnly = InstrumentationRegistry.getArguments()
+            .getString("parallaxComparison") == "true"
+        if (!comparisonOnly) {
+            val restore = ui.onNodeWithTag("browser-restore-chrome")
+            ui.waitUntil(3000) { ui.onAllNodesWithTag("browser-restore-chrome").fetchSemanticsNodes().isNotEmpty() }
+            restore.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                .assertHasClickAction().performTouchInput { click(center) }
+            check { !page.compact }
+            assertControls(true)
+            scroll(850)
+            check { page.compact && !page.atDocumentEnd }
+            assertControls(false)
+        }
         scroll(420)
         check { !page.compact && page.web.scrollY > 0 }
         assertControls(true)
@@ -114,6 +120,19 @@ class IntegrationTest {
         assertControls(true)
         address.performTouchInput { swipe(center, center.copy(y = -2f * height), 220L) }
         ui.onNodeWithText("Done").assertIsDisplayed()
+    }
+
+    /** Intentional empty-tab creation replaces the old ambiguous drawer dismissal. */
+    private fun openBlankTab() {
+        val original = ui.activity.integration.current
+        ui.onNodeWithContentDescription("New tab").assertIsDisplayed().performTouchInput { click(center) }
+        ui.onNodeWithContentDescription("New tab search input").assertIsFocused()
+        ui.onNodeWithText("Open blank tab").assertIsDisplayed().assertHasClickAction()
+            .assertHeightIsAtLeast(48.dp).performTouchInput { click(center) }
+        ui.waitUntil(7000) {
+            val page = ui.activity.integration.current
+            page != null && page !== original && page.address.isEmpty()
+        }
     }
 
     @Test fun hugeiconsKeepBrowserControlTargetsAndLabels() {
@@ -142,20 +161,37 @@ class IntegrationTest {
             .assertIsDisplayed().assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
 
         checkTarget("New tab")
+        ui.onNodeWithTag("browser-tabs").assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performTouchInput { click(center) }
+        ui.onNodeWithText("Done").assertIsDisplayed().performTouchInput { click(center) }
         checkTarget("Page actions").performClick()
-        ui.onNodeWithText("Tabs").assertIsDisplayed().performClick()
+        chooseExpandedAction(ui, "Tabs")
         ui.onNodeWithContentDescription("Close new tab").assertDoesNotExist()
         val activeId = ui.activity.integration.current!!.id
         assertTrue(tabCard(activeId).actions().single { it.label == "Close tab" }.let { action ->
             ui.runOnIdle { action.action() }
         })
+        ui.waitUntil(6000) {
+            ui.activity.integration.current?.id != activeId &&
+                runBlocking { Library.get(ui.activity).dao.tabs().none { it.id == activeId } }
+        }
+        // Closing one tab intentionally keeps overview open if other tabs
+        // remain. Verify actual removal, then explicitly return to browsing.
+        if (ui.onAllNodesWithText("Done").fetchSemanticsNodes().isNotEmpty())
+            ui.onNodeWithText("Done").assertIsDisplayed().performTouchInput { click(center) }
         val original = ui.activity.integration.current
         checkTarget("New tab").performTouchInput { click(center) }
         ui.onNodeWithContentDescription("New tab search input").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Private search").assertIsDisplayed()
+        val eye = ui.onNodeWithContentDescription("Switch to private browsing").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        if (android.os.Build.VERSION.SDK_INT >= 28) eye.assertHasClickAction().assertIsEnabled()
+        else eye.assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Cancel new tab").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear new tab address").assertDoesNotExist()
         device.pressBack()
-        ui.waitForIdle()
-        ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
+        ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("New tab search input").fetchSemanticsNodes().isEmpty() }
+        ui.runOnIdle { assertSame("Cancel must not create even an empty tab",original,ui.activity.integration.current) }
+        openBlankTab()
     }
 
     private fun tabCard(id: String) = ui.onNodeWithTag("recent-tab-$id")
@@ -165,7 +201,7 @@ class IntegrationTest {
 
     private fun openTabs() {
         ui.onNodeWithContentDescription("Page actions").assertIsDisplayed().performClick()
-        ui.onNodeWithText("Tabs").assertIsDisplayed().performClick()
+        chooseExpandedAction(ui, "Tabs")
     }
 
     private fun waitForFrontTab(id: String) {
@@ -217,6 +253,13 @@ class IntegrationTest {
         openTabs()
         waitForFrontTab(a.id)
         ui.onNodeWithContentDescription("Close Fixture Alpha").assertDoesNotExist()
+        val tabActions = ui.onNode(hasContentDescription("Tab actions") and
+            hasAnyAncestor(hasTestTag("recent-tab-${a.id}")),useUnmergedTree=true)
+        tabActions.assertIsDisplayed().assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            .performTouchInput { click(center) }
+        ui.onNodeWithText("Close tab").assertIsDisplayed()
+        ui.onNodeWithText("Move tab later").assertIsDisplayed()
+        device.pressBack()
         assertEquals(listOf("Close tab", "Move tab later"), tabCard(a.id).actions().map { it.label })
 
         tabCard(a.id).performTouchInput {
@@ -262,6 +305,7 @@ class IntegrationTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun homeAsciiArtRespectsMotionAndKeepsSearchAndFavouritesUsable() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
+        if (ui.activity.integration.current!!.address.isNotEmpty()) openBlankTab()
         val page = ui.activity.integration.current!!
         val url = "https://home-art.fixture.test/"
         val title = "Favourite fixture page"
@@ -300,23 +344,18 @@ class IntegrationTest {
 
         ui.onNodeWithTag("browser-address").assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Search or enter address").assertIsFocused()
-        ui.onNodeWithContentDescription("Cancel editing").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Cancel editing").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear address").assertDoesNotExist()
+        device.pressBack()
+        ui.waitUntil(6000) { ui.onAllNodesWithTag("address-composer").fetchSemanticsNodes().isEmpty() }
         ui.runOnIdle {
-            val original = page.web.webViewClient
-            page.web.webViewClient = object : android.webkit.WebViewClient() {
-                override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) =
-                    if (request.url.host == "home-art.fixture.test") android.webkit.WebResourceResponse(
-                        "text/html", "utf-8", "<!doctype html><title>Local art fixture</title><p>Local</p>".byteInputStream()
-                    ) else original.shouldInterceptRequest(view, request)
-                override fun onPageStarted(view: android.webkit.WebView, url: String?, icon: android.graphics.Bitmap?) =
-                    original.onPageStarted(view, url, icon)
-                override fun onPageFinished(view: android.webkit.WebView, url: String?) = original.onPageFinished(view, url)
-            }
+            installFixture(page.web,"home-art.fixture.test",
+                "<!doctype html><title>Local art fixture</title><p>Local</p>")
         }
         runBlocking { page.library.dao.save(Link("Favourites", url, title)) }
         ui.waitUntil(6000) { ui.onAllNodes(hasText(title)).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(title).assertIsDisplayed().assertHasClickAction().performClick()
-        ui.waitUntil(8000) { page.address == url && page.title == "Local art fixture" }
+        ui.waitUntil(10000) { fixtureReady(page,url,"Local art fixture") }
         art.assertDoesNotExist()
     }
 
@@ -356,7 +395,7 @@ class IntegrationTest {
                 if (!sawInk && close(pixel, palette.inkArgb)) sawInk = true
                 if (!sawFill && close(pixel, palette.fillArgb)) sawFill = true
             }
-            assertTrue("Selected foreground blue was not rendered in $theme", sawInk)
+            assertTrue("Selected neutral foreground was not rendered in $theme", sawInk)
             assertTrue("Selection fill was not rendered in $theme", sawFill)
 
             editor.performKeyInput {
@@ -376,7 +415,8 @@ class IntegrationTest {
     private fun openSettings() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         ui.onNodeWithContentDescription("Page actions").performClick()
-        ui.onNodeWithText("Settings").performClick()
+        chooseExpandedAction(ui, "Settings")
+        ui.waitUntil(6000) { runCatching { ui.onNodeWithTag("parallax-settings").assertIsDisplayed(); true }.getOrDefault(false) }
         ui.onNodeWithTag("parallax-settings").assertIsDisplayed()
     }
 
@@ -386,8 +426,11 @@ class IntegrationTest {
     }
 
     private fun selectSetting(title: String, value: String) {
-        settingsRow(title).performClick()
-        ui.onNodeWithText(value).assertIsDisplayed().performClick()
+        settingsRow(title).assertIsDisplayed().performTouchInput { click(center) }
+        // A background Settings row can legitimately show the same current
+        // value (e.g. On). Select only the visible native dialog choice.
+        ui.onNode(hasText(value) and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed().assertHasClickAction().performTouchInput { click(center) }
     }
 
     @Test fun passwordSettingsShowsSystemStatusAndReturnsFromAndroidSettings() {
@@ -405,11 +448,11 @@ class IntegrationTest {
         assertTrue("Android Settings did not expose a visible window after launch",
             device.wait(Until.hasObject(By.pkg(systemTarget.packageName)), 8000))
         device.pressBack()
-        ui.waitUntil(12000) { frontActivity().contains(".MainActivity ") }
+        ui.waitUntil(12000) { nativeBrowserActivityMatches(frontActivity(), "MainActivity") }
         ui.onNodeWithTag("parallax-settings").assertIsDisplayed()
         ui.onNodeWithTag("parallax-settings").performScrollToNode(hasTestTag("android-autofill-status"))
         ui.onNodeWithTag("android-autofill-status").assertTextContains(expected.label)
-        ui.onNodeWithText("Back").performTouchInput { click(center) }
+        ui.onNodeWithContentDescription("Back").performTouchInput { click(center) }
         ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
         ui.runOnIdle { assertSame(original, ui.activity.integration.current) }
     }
@@ -423,19 +466,16 @@ class IntegrationTest {
     @Test fun passwordSettingsStayOutOfPrivateBrowsing() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         ui.runOnIdle { ui.activity.openPrivateBrowser() }
-        ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
-        requireNotNull(device.wait(Until.findObject(By.desc("Page actions")), 12000)) {
-            "The blank isolated private session did not show its menu"
-        }.click()
-        val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000))
-        assertFalse("The browser must not offer password settings in private mode",
-            device.hasObject(By.text("Settings")))
-        end.click()
-        ui.waitUntil(8000) { frontActivity().contains(".MainActivity ") }
+        ui.waitUntil(12000) { nativeBrowserActivityMatches(frontActivity(), "PrivateActivity") }
+        assertTrue(nativeBrowserActivityMatches(frontActivity(), "PrivateActivity"))
+        nativeChooseEndPrivate(device)
+        ui.waitUntil(8000) { nativeBrowserActivityMatches(frontActivity(), "MainActivity") }
     }
 
     @Test fun dedicatedSettingsShowsOptionsAndPersistsChanges() {
         val library = Library.get(ui.activity)
+        ui.runOnIdle { library.set("Recents","Off") }
+        ui.waitUntil(5000) { library.prefs.value["Recents"] == "Off" }
         openSettings()
         selectSetting("Search engine", "DuckDuckGo")
         settingsRow("Recent links").assertIsOff().performClick()
@@ -461,7 +501,7 @@ class IntegrationTest {
         settingsRow("Search engine").assertTextContains("DuckDuckGo")
         settingsRow("App appearance").assertTextContains("Dark")
         settingsRow("Start-page wallpaper").assertTextContains("Ocean")
-        ui.onNodeWithText("Back").assertIsDisplayed().performTouchInput { click(center) }
+        ui.onNodeWithContentDescription("Back").assertIsDisplayed().performTouchInput { click(center) }
         ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
         ui.onNodeWithContentDescription("New tab").assertIsDisplayed()
     }
@@ -472,17 +512,11 @@ class IntegrationTest {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val page = ui.activity.integration.current!!
         ui.runOnIdle {
-            val original = page.web.webViewClient
-            page.web.webViewClient = object : android.webkit.WebViewClient() {
-                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
-                    if (req.url.host == host) android.webkit.WebResourceResponse("text/html", "utf-8",
-                        "<!doctype html><title>Settings fixture</title><p>Local settings check</p>".byteInputStream())
-                    else original.shouldInterceptRequest(v, req)
-                override fun onPageFinished(v: android.webkit.WebView, u: String?) = original.onPageFinished(v, u)
-            }
+            installFixture(page.web,host,
+                "<!doctype html><title>Settings fixture</title><p>Local settings check</p>")
             page.open(url)
         }
-        ui.waitUntil(10000) { page.address == url && page.title == "Settings fixture" && page.progress == 100 }
+        ui.waitUntil(12000) { fixtureReady(page,url,"Settings fixture") }
 
         openSettings()
         selectSetting("Blocking on $host", "Off")
@@ -491,7 +525,7 @@ class IntegrationTest {
             val prefs = page.library.prefs.value
             prefs["Block on $host"] == "Off" && prefs["Dark on $host"] == "On"
         }
-        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithTag("parallax-settings").assertDoesNotExist()
         ui.runOnIdle {
             assertSame(page, ui.activity.integration.current)
@@ -502,19 +536,20 @@ class IntegrationTest {
     @SdkSuppress(minSdkVersion = 28)
     @Test fun newTabDrawerFocusesKeyboardAndDiscardsCancelledDrafts() {
         val input = "New tab search input"
-        val privateToggle = ui.onNodeWithContentDescription("Private search")
+        val privateToggle = ui.onNodeWithContentDescription("Switch to private browsing")
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val original = ui.activity.integration.current!!
-        fun keyboardShown() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
+        fun keyboardShown() = nativeKeyboardShown(device)
         fun drawerPresent() = ui.onAllNodes(hasContentDescription(input)).fetchSemanticsNodes().isNotEmpty()
 
         ui.onNodeWithContentDescription("New tab").performClick()
         val editor = ui.onNodeWithContentDescription(input).assertIsFocused()
         ui.waitUntil(8000) { keyboardShown() }
-        editor.performTextInput("cancelled private draft")
-        privateToggle.assertIsOff().performClick()
-        privateToggle.assertIsOn()
-        editor.assertTextContains("cancelled private draft")
+        editor.performTextInput("cancelled normal draft")
+        privateToggle.assertIsEnabled().assertHasClickAction()
+        editor.assertTextContains("cancelled normal draft")
+        ui.onNodeWithContentDescription("Cancel new tab").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear new tab address").assertDoesNotExist()
         device.pressBack()
         ui.waitUntil(8000) { !keyboardShown() }
         if (drawerPresent()) device.pressBack()
@@ -522,7 +557,7 @@ class IntegrationTest {
         ui.runOnIdle { assertSame(original, ui.activity.integration.current) }
 
         ui.onNodeWithContentDescription("New tab").performClick()
-        privateToggle.assertIsOff()
+        privateToggle.assertIsEnabled()
         val clean = ui.onNodeWithContentDescription(input).assertIsFocused()
         assertTrue(clean.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty().isEmpty())
         val target = "https://normal-drawer.fixture.test/"
@@ -544,38 +579,24 @@ class IntegrationTest {
         ui.waitUntil(5000) { original.library.prefs.value["Google suggestions"] == "On" }
 
         ui.onNodeWithContentDescription("New tab").performClick()
-        ui.onNodeWithContentDescription("Private search").assertIsOff().performClick()
-        ui.onNodeWithContentDescription("Private search").assertIsOn()
-        ui.onNodeWithContentDescription("New tab search input").assertIsFocused().performTextInput(target)
-        ui.onNodeWithContentDescription("New tab search input").performImeAction()
-
-        ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
-
-        val pageActions = By.desc("Page actions")
-        if (!device.wait(Until.hasObject(By.text("private-drawer.fixture.test")), 4000)) {
-            // The compact WebView can omit its native host label while settling.
-            // Inspect the actual address field rather than the non-editing label.
-            if (!device.hasObject(pageActions)) {
-                val x = device.displayWidth / 2
-                val h = device.displayHeight
-                device.swipe(x, h / 3, x, h * 2 / 3, 16)
-            }
-            val actions = requireNotNull(device.wait(Until.findObject(pageActions), 8000)) {
-                "The isolated private browser did not expose page actions"
-            }
-            device.click(device.displayWidth / 3, actions.visibleCenter.y)
-            assertTrue("The address editor did not open in the isolated private browser",
-                device.wait(Until.hasObject(By.desc("Search or enter address")), 5000))
-            assertTrue("The submitted address was not editable in the isolated private Activity",
-                device.wait(Until.hasObject(By.textContains("private-drawer.fixture.test")), 5000))
-            requireNotNull(device.wait(Until.findObject(By.desc("Cancel editing")), 5000)).click()
+        ui.onNodeWithContentDescription("New tab search input").assertIsFocused()
+            .performTextInput("normal draft must not follow")
+        ui.onNodeWithContentDescription("Switch to private browsing").performTouchInput { click(center) }
+        ui.waitUntil(12000) { nativeBrowserActivityMatches(frontActivity(), "PrivateActivity") }
+        awaitNativeBlankEditor(device)
+        submitNativeSyntheticAddress(device, target)
+        val privateAddress = requireNotNull(device.wait(Until.findObject(
+            By.descContains("Private address: private-drawer.fixture.test")),12000)) {
+            "Private browser must expose the correct origin, including under offline failure"
         }
-        requireNotNull(device.wait(Until.findObject(pageActions), 12000)).click()
-        val end = requireNotNull(device.wait(Until.findObject(By.text("End private session")), 5000)) {
-            "The browser did not enter its private profile"
-        }
-        end.click()
-        ui.waitUntil(8000) { frontActivity().contains(".MainActivity ") }
+        privateAddress.click()
+        assertTrue("The address editor did not open in the isolated private browser",
+            device.wait(Until.hasObject(By.desc("Search or enter address")),5000))
+        assertTrue("The submitted address was not editable in the isolated private Activity",
+            device.wait(Until.hasObject(By.textContains("private-drawer.fixture.test")),5000))
+        dismissNativeRevisionEditor(device, "Search or enter address")
+        nativeChooseEndPrivate(device)
+        ui.waitUntil(8000) { nativeBrowserActivityMatches(frontActivity(), "MainActivity") }
         assertTrue(device.wait(Until.gone(By.text("End private session")), 8000))
         ui.runOnIdle {
             assertSame(original, ui.activity.integration.current)
@@ -601,14 +622,15 @@ class IntegrationTest {
         }
         fun openHistory() {
             ui.onNodeWithContentDescription("Page actions").performClick()
-            ui.onNodeWithText("History").performClick()
+            chooseExpandedAction(ui, "History")
+            ui.waitUntil(6000) { runCatching { ui.onNodeWithTag("parallax-history").assertIsDisplayed(); true }.getOrDefault(false) }
             ui.onNodeWithTag("parallax-history").assertIsDisplayed()
         }
         openHistory()
-        ui.onNodeWithText("Today").assertIsDisplayed()
-        ui.onNodeWithText("Yesterday").assertIsDisplayed()
-        ui.onNodeWithText("Alder release notes").assertIsDisplayed()
-        ui.onNodeWithText("Birch audit").assertIsDisplayed()
+        for (label in listOf("Today", "Yesterday", "Alder release notes", "Birch audit")) {
+            ui.onNodeWithTag("parallax-history").performScrollToNode(hasText(label))
+            ui.onNodeWithText(label).assertIsDisplayed()
+        }
 
         val search = ui.onNodeWithTag("history-query").performClick()
         search.performTextInput("  DOCS Birch  ")
@@ -616,8 +638,13 @@ class IntegrationTest {
         ui.onNodeWithText("Alder release notes").assertDoesNotExist()
         search.performTextReplacement("does-not-match")
         ui.onNodeWithText("No results").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Clear history search").performClick()
-        ui.onNodeWithContentDescription("Remove Birch audit from history").performClick()
+        ui.onNodeWithContentDescription("Clear history search").assertIsDisplayed().performTouchInput { click(center) }
+        // A restored query displays all prior fixture history again; the
+        // Yesterday row can be outside the lazy viewport with the IME open.
+        search.performImeAction()
+        ui.onNodeWithTag("parallax-history").performScrollToNode(hasContentDescription("Remove Birch audit from history"))
+        ui.onNodeWithContentDescription("Remove Birch audit from history")
+            .assertIsDisplayed().assertHasClickAction().performTouchInput { click(center) }
         val afterRemove = runBlocking {
             withTimeout(5000) { library.dao.links().first { rows -> rows.none { it == previous } } }
         }
@@ -625,22 +652,14 @@ class IntegrationTest {
         ui.onNodeWithText("Birch audit").assertDoesNotExist()
 
         ui.runOnIdle {
-            val original = page.web.webViewClient
-            page.web.webViewClient = object : android.webkit.WebViewClient() {
-                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
-                    if (req.url.host == "logs.fixture.test") android.webkit.WebResourceResponse("text/html", "utf-8",
-                        "<!doctype html><title>Reopened fixture</title><main>Local visit</main>".byteInputStream())
-                    else original.shouldInterceptRequest(v, req)
-                override fun onPageStarted(v: android.webkit.WebView, u: String?, icon: android.graphics.Bitmap?) =
-                    original.onPageStarted(v, u, icon)
-                override fun onPageFinished(v: android.webkit.WebView, u: String?) = original.onPageFinished(v, u)
-            }
+            installFixture(page.web,"logs.fixture.test",
+                "<!doctype html><title>Reopened fixture</title><main>Local visit</main>")
         }
-        ui.onNodeWithText("Alder release notes").performClick()
+        ui.onNodeWithTag("parallax-history").performScrollToNode(hasText("Alder release notes"))
+        ui.onNodeWithText("Alder release notes").assertIsDisplayed().performTouchInput { click(center) }
         ui.onNodeWithTag("parallax-history").assertDoesNotExist()
         ui.waitUntil(10000) {
-            ui.activity.integration.current === page && page.address == recent.url &&
-                page.title == "Reopened fixture" && page.progress == 100
+            ui.activity.integration.current === page && fixtureReady(page,recent.url,"Reopened fixture")
         }
         runBlocking {
             withTimeout(5000) { library.dao.links().first { rows ->
@@ -663,61 +682,70 @@ class IntegrationTest {
 
     @Test fun chooserAndDenials() {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
-        val previous = ui.activity.integration.current
-        ui.onNodeWithContentDescription("New tab").performClick()
-        ui.onNodeWithContentDescription("New tab search input").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Private search").assertIsDisplayed()
-        device.pressBack()
-        ui.waitForIdle()
-        ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== previous }
+        openBlankTab()
         val page = ui.activity.integration.current!!
+        val target = "https://fixture.test/"
         ui.runOnIdle {
             val html =
-                """<meta name="viewport" content="width=device-width">
-                   <input type="file" aria-label="Pick">
-                   <button onclick="navigator.mediaDevices.getUserMedia({audio:true})">Microphone</button>
-                   <button onclick="navigator.geolocation.getCurrentPosition(()=>{})">Location</button>
-                   <button onclick="navigator.mediaDevices.getUserMedia({video:true})">Camera</button>
-                   <a href="tel:5550100">Telephone</a>
-                   <style>button,input,a{display:block;margin:10px;font-size:18px;height:50px}</style>"""
-            val client = page.web.webViewClient
-            page.web.webViewClient = object : android.webkit.WebViewClient() {
-                override fun shouldInterceptRequest(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
-                    android.webkit.WebResourceResponse("text/html","utf-8",html.byteInputStream())
-                override fun onRenderProcessGone(v: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail) = client.onRenderProcessGone(v,detail)
-                override fun onPageFinished(v: android.webkit.WebView, url: String?) = client.onPageFinished(v,url)
-                override fun shouldOverrideUrlLoading(v: android.webkit.WebView, req: android.webkit.WebResourceRequest) =
-                    client.shouldOverrideUrlLoading(v,req)
-            }
+                """<!doctype html><meta name="viewport" content="width=device-width"><title>Chooser fixture</title>
+                   <input id="pick" type="file" aria-label="Pick">
+                   <button id="mic" onclick="testMedia('audio')">Microphone</button>
+                   <button id="location" onclick="navigator.geolocation.getCurrentPosition(()=>result.location='unexpected-grant',e=>result.location=e.code)">Location</button>
+                   <button id="camera" onclick="testMedia('video')">Camera</button>
+                   <a id="phone" href="tel:5550100">Telephone</a>
+                   <script>
+                     window.result={};
+                     function testMedia(kind) {
+                       navigator.mediaDevices.getUserMedia({[kind]:true}).then(stream=>{
+                         stream.getTracks().forEach(t=>t.stop()); result[kind]='unexpected-grant';
+                       }).catch(e=>result[kind]=e.name);
+                     }
+                   </script>
+                   <style>body{padding:64px 12px 8px;margin:0}
+                   button,input,a{display:block;margin:10px 0;font-size:18px;min-height:50px;max-width:100%}</style>"""
+            installFixture(page.web,"fixture.test",html)
         }
-        device.click(540,2230)
-        ui.waitForIdle()
-        ui.onNodeWithContentDescription("Search or enter address").performTextInput("fixture.test")
+        // Address editing still handles a bare HTTPS host, as before.
+        ui.onNodeWithTag("browser-address").assertIsDisplayed().performTouchInput { click(center) }
+        ui.onNodeWithContentDescription("Search or enter address").assertIsFocused().performTextInput("fixture.test")
         ui.onNodeWithContentDescription("Search or enter address").performImeAction()
-        ui.waitUntil(8000) { page.address == "https://fixture.test" || page.address == "https://fixture.test/" }
-        ui.waitForIdle()
-        fun button(name: String) = requireNotNull(device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile(name,java.util.regex.Pattern.CASE_INSENSITIVE))),5000)) { name }
-        button("Microphone")
-        device.waitForIdle()
-        device.click(145,186)
+        ui.waitUntil(12000) { fixtureReady(page,target,"Chooser fixture") }
+        tapFixture(page,"pick",device)
         try {
             assertTrue(device.wait(Until.hasObject(By.pkg("com.google.android.documentsui")),5000) ||
                 device.hasObject(By.pkg("com.android.documentsui")))
         } finally { device.pressBack() }
-        device.waitForIdle()
+        ui.waitForIdle()
         ui.runOnIdle {
-            assertEquals("https://fixture.test/",page.address)
+            assertEquals(target,page.address)
             assertEquals(page.address,page.web.url)
             assertSame(page,ui.activity.integration.current)
         }
-        button("Microphone").click()
-        button("Cancel").click()
-        button("Camera").click()
-        button("Cancel").click()
-        button("Location").click()
-        button("Cancel").click()
-        button("Telephone").click()
-        button("Cancel").click()
-
+        // A synthetic virtual camera and microphone are prerequisites for the page's
+        // real requests reaching the browser broker. They are never granted here.
+        fun cancelDialog() {
+            requireNotNull(device.wait(Until.findObject(By.res("android","button2")),7000)) {
+                "The real browser permission/external confirmation did not appear"
+            }.click()
+        }
+        tapFixture(page,"mic",device)
+        cancelDialog()
+        ui.waitUntil(7000) {
+            val result = org.json.JSONArray(fixtureJs(page,"[window.result.audio]"))
+            !result.isNull(0) && result.getString(0) != "unexpected-grant"
+        }
+        tapFixture(page,"camera",device)
+        cancelDialog()
+        ui.waitUntil(7000) {
+            val result = org.json.JSONArray(fixtureJs(page,"[window.result.video]"))
+            !result.isNull(0) && result.getString(0) != "unexpected-grant"
+        }
+        tapFixture(page,"location",device)
+        cancelDialog()
+        ui.waitUntil(7000) { org.json.JSONArray(fixtureJs(page,"[window.result.location]")).optInt(0,-1)==1 }
+        tapFixture(page,"phone",device)
+        cancelDialog()
+        ui.waitUntil(5000) { nativeBrowserActivityMatches(frontActivity(), "MainActivity") && page.address == target }
+        ui.runOnIdle { assertSame(page, ui.activity.integration.current) }
     }
 }

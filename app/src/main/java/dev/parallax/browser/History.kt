@@ -1,9 +1,10 @@
 package dev.parallax.browser
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,94 +56,69 @@ internal fun restorableVisit(removed: Link, current: List<Link>): Link? =
 
 @Composable
 internal fun BrowserHistory(library: Library, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val p = LocalParallaxPalette.current
     val feed = remember(library) { library.browsingHistory() }
     val visits by feed.collectAsState(emptyList())
     var query by remember { mutableStateOf(TextFieldValue()) }
     var confirmClear by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
-    var removed by remember { mutableStateOf<Link?>(null) }
+    var removed by remember { mutableStateOf<HistoryUndo?>(null) }
     LaunchedEffect(removed) {
-        val visit = removed ?: return@LaunchedEffect
+        val ticket = removed ?: return@LaunchedEffect
         if (snackbar.showSnackbar("Visit removed", "Undo", duration = SnackbarDuration.Short) ==
-            SnackbarResult.ActionPerformed) {
-            restorableVisit(visit, feed.first())?.let(library::save)
-        }
+            SnackbarResult.ActionPerformed) library.undoHistory(ticket)
         removed = null
     }
-    val selection = LocalBrowserSelection.current
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val locale = Locale.getDefault()
     val groups = remember(visits, query.text, zone) { groupHistory(visits, query.text, zone) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Spacer(Modifier.width(8.dp))
-            Text("History", Modifier.weight(1f).semantics { heading() },
-                color = MaterialTheme.colorScheme.onBackground,
-                style = MaterialTheme.typography.headlineSmall)
-            if (visits.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear history") }
+        ParallaxPanelHeader("History", onBack = onBack) {
+            if (visits.isNotEmpty()) ChromeTextAction("Clear history", onClick = { confirmClear = true })
         }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                label = { Text("Search history") },
-                trailingIcon = if (query.text.isNotEmpty()) ({
-                    IconButton(onClick = { query = TextFieldValue() }, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(R.drawable.hugeicons_cancel_01), "Clear history search")
-                    }
-                }) else null,
-                colors = OutlinedTextFieldDefaults.colors(
-                    cursorColor = selection.caret,
-                    selectionColors = selection.selectionColors
-                ),
-                visualTransformation = selection.selectedText(query.selection),
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-                    .testTag("history-query")
-            )
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.TopCenter) {
+            ParallaxSearchField(query, { query = it }, placeholder = "Search history",
+                inputDescription = "Search history", onSubmit = { focus.clearFocus() },
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                fieldModifier = Modifier.testTag("history-query"),
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search, focused = false) {
+                if (query.text.isNotEmpty()) ChromeIconAction(R.drawable.hugeicons_cancel_01,
+                    "Clear history search", onClick = { query = TextFieldValue() })
+            }
         }
-
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = 680.dp).fillMaxWidth().testTag("parallax-history"),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (groups.isEmpty()) {
-                    item {
-                        val noVisits = visits.isEmpty()
-                        Column(Modifier.padding(horizontal = 6.dp, vertical = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(if (noVisits) "No browsing history" else "No results",
-                                style = MaterialTheme.typography.titleMedium)
-                            Text(if (noVisits) "Pages opened in normal tabs appear here."
-                                else "Try another page title or address.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium)
-                        }
+            LazyColumn(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight().testTag("parallax-history"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 84.dp)) {
+                if (groups.isEmpty()) item {
+                    val noVisits = visits.isEmpty()
+                    Column(Modifier.padding(horizontal = 4.dp, vertical = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (noVisits) "No browsing history" else "No results",
+                            style = MaterialTheme.typography.titleLarge, color = p.ink.pxColor)
+                        Text(if (noVisits) "Pages opened in normal tabs appear here."
+                            else "Try another page title or address.",
+                            color = p.meta.pxColor, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 for (day in groups) {
                     item(key = "date:${day.date}") {
                         Text(historyDateLabel(day.date, today, locale),
-                            Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp).semantics { heading() },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelLarge)
+                            Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
+                            color = p.meta.pxColor, style = MaterialTheme.typography.labelMedium)
                     }
-                    items(day.visits, key = { "visit:${it.url}" }) { visit ->
-                        HistoryVisit(visit, onOpen = { onOpen(visit.url) }, onRemove = {
-                            library.removeHistory(visit)
-                            removed = visit
-                        })
+                    itemsIndexed(day.visits, key = { _, visit -> "visit:${visit.url}" }) { index, visit ->
+                        HistoryVisit(visit, first = index == 0, last = index == day.visits.lastIndex,
+                            onOpen = { onOpen(visit.url) }, onRemove = { removed = library.removeHistory(visit) })
                     }
                 }
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)
+                .widthIn(max = 680.dp).padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp))
     }
 
     if (confirmClear) AlertDialog(
@@ -151,27 +127,46 @@ internal fun BrowserHistory(library: Library, onBack: () -> Unit, onOpen: (Strin
         text = { Text("This removes pages from History. Bookmarks and favourites are kept.") },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         confirmButton = {
-            TextButton(onClick = { removed = null; library.clearHistory(); confirmClear = false }) { Text("Clear history now") }
+            TextButton(onClick = {
+                removed = null
+                library.clearHistory()
+                confirmClear = false
+            }) { Text("Clear history now", color = p.danger.pxColor) }
         }
     )
 }
 
 @Composable
-private fun HistoryVisit(visit: Link, onOpen: () -> Unit, onRemove: () -> Unit) {
-    val title = visit.title.ifBlank { displayHost(visit.url) ?: visit.url }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Open page", onClick = onOpen)
-                .padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(visit.url.removePrefix("https://"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun HistoryVisit(visit: Link, first: Boolean, last: Boolean, onOpen: () -> Unit, onRemove: () -> Unit) {
+    val p = LocalParallaxPalette.current
+    val host = displayHost(visit.url) ?: visit.url
+    val title = visit.title.ifBlank { host }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(
+        topStart = if (first) 16.dp else 0.dp, topEnd = if (first) 16.dp else 0.dp,
+        bottomStart = if (last) 16.dp else 0.dp, bottomEnd = if (last) 16.dp else 0.dp
+    ), color = p.panel.pxColor) {
+        Column {
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Open page", onClick = onOpen)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(36.dp).background(p.well.pxColor, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Text(title.take(1).uppercase(), style = MaterialTheme.typography.titleMedium,
+                            color = p.ink.pxColor)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, color = p.ink.pxColor,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(visit.url.removePrefix("https://"), style = MaterialTheme.typography.bodySmall,
+                            color = p.meta.pxColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                ChromeIconAction(R.drawable.hugeicons_cancel_01, "Remove $title from history", onClick = onRemove)
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
-                Icon(painterResource(R.drawable.hugeicons_cancel_01), "Remove $title from history",
-                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (!last) ParallaxPanelDivider(58)
         }
     }
 }

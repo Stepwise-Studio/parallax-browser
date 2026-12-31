@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StatusTreatmentTest {
+    @Test fun coarseEdgeSwatchesAreOpaqueAndPreserveSolidColors() {
+        assertEquals(0xff172135.toInt(), averageArgb(0xff172135.toInt(), 0xff172135.toInt()))
+        assertEquals(0xff808080.toInt(), averageArgb(0xff000000.toInt(), 0xffffffff.toInt()))
+    }
+
     @Test fun usesDarkIconsOnLightPagesAndLightIconsOnDarkPages() {
         assertEquals(StatusTreatment(darkIcons = true),
             statusTreatment(intArrayOf(0xffeeeeee.toInt(), 0xfff9fafc.toInt())))

@@ -40,4 +40,16 @@ class TabReorderingTest {
         assertEquals(1, tabReorderStep(-80f, threshold = 56f, rightToLeft = true))
         assertEquals(-1, tabReorderStep(80f, threshold = 56f, rightToLeft = true))
     }
+
+    @Test fun actualGripMovementUsesIntentThenRenderedSlots() {
+        assertNull(tabGripReorderStep(10f, 9000f, 300f, 56f, false))
+        assertNull(tabGripReorderStep(80f, 0f, Float.NaN, 56f, false))
+        assertEquals(1, tabGripReorderStep(84f, 240f, 312f, 56f, false))
+        assertEquals(-1, tabGripReorderStep(-200f, 0f, 312f, 56f, false))
+        assertEquals(1, tabGripReorderStep(-200f, 0f, 312f, 56f, true))
+        assertEquals(2, tabGripReorderStep(370f, 0f, 312f, 56f, false))
+        assertEquals(3, tabGripReorderStep(680f, 0f, 312f, 56f, false))
+        assertEquals(2, tabGripReorderStep(300f, 750f, 312f, 56f, false))
+        assertEquals(1, tabGripReorderStep(300f, -10000f, 312f, 56f, false))
+    }
 }

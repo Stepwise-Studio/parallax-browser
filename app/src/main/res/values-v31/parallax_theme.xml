@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native Android 12+ system splash. No custom timer or extra activity. -->
+    <style name="Theme.Parallax" parent="Theme.Parallax.Navigation">
+        <item name="android:windowSplashScreenBackground">@color/parallax_launch_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

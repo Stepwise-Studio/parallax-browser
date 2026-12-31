@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="parallax_launch_background">#F5F5F7</color>
+    <color name="parallax_launch_accent">#155DB5</color>
+    <bool name="parallax_launch_light_bars">true</bool>
+    <style name="Theme.Parallax.Base" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/parallax_launch_background</item>
+        <item name="android:colorAccent">@color/parallax_launch_accent</item>
+        <item name="android:statusBarColor">@color/parallax_launch_background</item>
+        <!-- API 26 cannot request dark navigation icons; use a readable fallback. -->
+        <item name="android:navigationBarColor">#111113</item>
+        <item name="android:windowLightStatusBar">@bool/parallax_launch_light_bars</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="Theme.Parallax" parent="Theme.Parallax.Base"/>
+</resources>

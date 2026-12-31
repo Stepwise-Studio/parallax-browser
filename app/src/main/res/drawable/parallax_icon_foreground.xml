@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original Parallax orbital mark, no third-party branding. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M26 54 C26 42 39 36 54 39 C69 42 82 51 82 60 C82 69 69 72 54 69 C39 66 26 61 26 54 Z"
+        android:fillColor="#00000000" android:strokeColor="#FAFAFA" android:strokeWidth="4.2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M54 26 C64 26 70 39 70 54 C70 69 64 82 54 82 C44 82 38 69 38 54 C38 39 44 26 54 26 Z"
+        android:fillColor="#00000000" android:strokeColor="#FAFAFA" android:strokeWidth="4.2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M81 60 A5 5 0 1 0 71 60 A5 5 0 1 0 81 60"
+        android:fillColor="#78B5FF"/>
+</vector>

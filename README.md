@@ -12,13 +12,13 @@ The debug APK is in app/build/outputs/apk/debug. Updates require the same signin
 
 ## Test
 
-Use a disposable Android 14 Google APIs x86_64 AVD named Parallax34 on port 5560. Start it with the SDK emulator, then run scripts/emulator-check.sh. The tests modify the emulator browser's data. The restart script requires a blank tab and networking initially enabled.
+The guarded `scripts/cloud-acceptance.py` defaults to a no-device dry run. Run native acceptance only on an explicitly nominated disposable offline Android 14/API 34 x86_64 emulator, using exact built app/test APK hashes and source commit. It checks signing and actual launcher resolution, installation, repeated starts, native interactions and evidence. `--self-test` exercises pure script guards without a device. Existing scripts remain for development; never execute them against a personal phone or real browser data. This revision is a development candidate until the exact final native gate passes.
 
 ## Data and privacy
 
-Normal browsing records URLs and titles locally. Cold restore reloads URLs. Private browsing on Android 9+ uses a dedicated process with its own WebView storage. Use End private session to close it. Backgrounding keeps the session alive. Crash residue can remain until normal browsing resumes or another private session starts.
+Normal browsing records URLs and titles locally. Cold restore reloads URLs. Private browsing on Android 9+ uses a dedicated secure process with its own WebView storage. The address editor's eye switches between regular and isolated private tasks without carrying the typed draft or normal history. Use End private session explicitly to close and clear the private task; switching back to normal retains a live private session only while Android keeps that process alive. Crash residue can remain until normal browsing resumes or another private session starts.
 
-Google is the initial search engine. Remote suggestions are off unless enabled. Normal launches fetch [EasyList and EasyPrivacy](https://easylist.to/) from the EasyList authors when due. Only simple domain, third-party domain and cosmetic rules are used. [List licences](https://easylist.to/pages/licence.html). The browser does not sync your data or use a cloud account.
+Google is the initial search engine. Native autocomplete uses local saved and visited pages only (optional Local suggestions setting). The explicit search row is the typed query, not a Google prediction. There is no undocumented remote autocomplete request or background keystroke service; private search does not query the ordinary library. The selected search provider still receives a deliberately submitted query. Normal launches fetch [EasyList and EasyPrivacy](https://easylist.to/) from the EasyList authors when due. Only simple domain, third-party domain and cosmetic rules are used. [List licences](https://easylist.to/pages/licence.html). The browser does not sync your data or use a cloud account.
 
 ## Passwords and autofill
 
@@ -28,4 +28,4 @@ Open **Settings → Passwords and autofill** to see whether Android Autofill is 
 
 ## Icons
 
-The controls use [Hugeicons Stroke Rounded](https://hugeicons.com/free-icons) from `@hugeicons/core-free-icons` 4.5.1. Add 01, Cancel 01, More Vertical, View and View Off are converted to native Android vectors with their original 1.5-unit stroke. The [upstream MIT notice](app/src/main/assets/licenses/hugeicons-core-free-icons.md) is included in the APK.
+The controls use [Hugeicons Stroke Rounded](https://hugeicons.com/free-icons) from `@hugeicons/core-free-icons` 4.5.1. The toolbar and menu icons are native Android vectors converted from the 4.5.1 free pack (new additions pinned to [upstream commit cfb6a876](https://github.com/hugeicons/hugeicons/commit/cfb6a87635f19eb8c008a95f67806183fba52552)); their original 1.5-unit stroke is preserved. The four original, reference-led launcher marks (Penumbra, Rift, Fold, Beacon) are independent of Hugeicons. Penumbra is the default; Android 13+ can atomically switch among the in-app alternatives without disabling the browser's real activity. Earlier Android versions show an honest one-default fallback. Launcher caches or system splash/app-info icon may not reflect the selected variant immediately. The [upstream MIT notice](app/src/main/assets/licenses/hugeicons-core-free-icons.md) is included in the APK.
