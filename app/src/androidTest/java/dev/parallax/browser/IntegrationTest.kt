@@ -151,7 +151,10 @@ class IntegrationTest {
         })
         val original = ui.activity.integration.current
         checkTarget("New tab").performTouchInput { click(center) }
-        ui.onNodeWithText("Open blank tab").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("New tab search input").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Private search").assertIsDisplayed()
+        device.pressBack()
+        ui.waitForIdle()
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== original }
     }
 
@@ -184,7 +187,7 @@ class IntegrationTest {
 
     private fun dragTabGrip(id: String, right: Boolean) {
         val direction = if (right) 1f else -1f
-        val distance = tabCard(id).fetchSemanticsNode().boundsInRoot.width * .37f * direction
+        val distance = 84f * ui.activity.resources.displayMetrics.density * direction
         ui.onNodeWithTag("recent-tab-grip-$id", useUnmergedTree = true)
             .assertIsDisplayed().performTouchInput {
                 swipe(center, center + Offset(distance, 0f), 350L)
@@ -544,7 +547,7 @@ class IntegrationTest {
         ui.onNodeWithContentDescription("Private search").assertIsOff().performClick()
         ui.onNodeWithContentDescription("Private search").assertIsOn()
         ui.onNodeWithContentDescription("New tab search input").assertIsFocused().performTextInput(target)
-        ui.onNodeWithText("Go").performClick()
+        ui.onNodeWithContentDescription("New tab search input").performImeAction()
 
         ui.waitUntil(12000) { frontActivity().contains(".PrivateActivity ") }
 
@@ -662,7 +665,10 @@ class IntegrationTest {
         ui.waitUntil(10000) { ui.activity.integration.current != null }
         val previous = ui.activity.integration.current
         ui.onNodeWithContentDescription("New tab").performClick()
-        ui.onNodeWithText("Open blank tab").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("New tab search input").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Private search").assertIsDisplayed()
+        device.pressBack()
+        ui.waitForIdle()
         ui.waitUntil(5000) { ui.activity.integration.current != null && ui.activity.integration.current !== previous }
         val page = ui.activity.integration.current!!
         ui.runOnIdle {

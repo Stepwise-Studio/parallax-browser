@@ -26,19 +26,27 @@ fun StartPage(page: Page, artUncovered: Boolean) {
     val artOnScreen by remember(homeList) {
         derivedStateOf { homeList.layoutInfo.visibleItemsInfo.any { it.key == "start-page-orbital-chart" } }
     }
-    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint,base))), state = homeList,
-        contentPadding = PaddingValues(26.dp,64.dp,26.dp,104.dp), verticalArrangement = Arrangement.Center) {
-        if (!privateSession) item(key = "start-page-orbital-chart") {
-            HomeAsciiArt(artOnScreen && artUncovered, page.integration.activity.lifecycle)
-        }
-        item { Text(if (privateSession) "Private browsing" else "Parallax", Modifier.padding(vertical = 24.dp), ink, style = MaterialTheme.typography.headlineLarge) }
-        for (kind in listOf("Favourites","History")) {
-            if (kind == "History" && prefs["Recents"] != "On") continue
-            val entries = links.filter { it.kind == kind }.take(6)
-            if (entries.isNotEmpty()) item { Text(if (kind=="History") "Recent" else kind, Modifier.padding(vertical=12.dp), ink.copy(alpha=.75f)) }
-            items(entries) { link ->
-                Text(link.title.ifBlank { link.url }, Modifier.fillMaxWidth().clickable { page.open(link.url) }
-                    .padding(vertical=14.dp), ink, maxLines=1, overflow=TextOverflow.Ellipsis)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val compact = maxHeight / fontScale < 560.dp
+        val topPadding = if (compact) 12.dp else 64.dp
+        val titlePadding = if (compact) 10.dp else 24.dp
+        val artHeight = minOf((maxWidth - 52.dp) * .4f, maxHeight * .18f / fontScale)
+            .coerceIn(40.dp, 180.dp)
+        LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint,base))), state = homeList,
+            contentPadding = PaddingValues(26.dp,topPadding,26.dp,104.dp), verticalArrangement = Arrangement.Center) {
+            if (!privateSession) item(key = "start-page-orbital-chart") {
+                HomeAsciiArt(artOnScreen && artUncovered, page.integration.activity.lifecycle, artHeight)
+            }
+            item { Text(if (privateSession) "Private browsing" else "Parallax", Modifier.padding(vertical = titlePadding), ink, style = MaterialTheme.typography.headlineLarge) }
+            for (kind in listOf("Favourites","History")) {
+                if (kind == "History" && prefs["Recents"] != "On") continue
+                val entries = links.filter { it.kind == kind }.take(6)
+                if (entries.isNotEmpty()) item { Text(if (kind=="History") "Recent" else kind, Modifier.padding(vertical=12.dp), ink.copy(alpha=.75f)) }
+                items(entries) { link ->
+                    Text(link.title.ifBlank { link.url }, Modifier.fillMaxWidth().clickable { page.open(link.url) }
+                        .padding(vertical=14.dp), ink, maxLines=1, overflow=TextOverflow.Ellipsis)
+                }
             }
         }
     }

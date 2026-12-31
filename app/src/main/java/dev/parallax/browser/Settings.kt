@@ -3,6 +3,11 @@ package dev.parallax.browser
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,10 +49,18 @@ internal fun BrowserSettings(page: Page, onBack: () -> Unit) {
 
     @Composable
     fun ChoiceRow(setting: SettingChoice) {
+        val tint = MaterialTheme.colorScheme.onSurfaceVariant
         SettingsRow(setting.title, setting.description,
-            modifier = Modifier.clickable(role = Role.Button) { choice = setting }) {
-            Text(preferences[setting.key] ?: setting.values.first(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            modifier = Modifier.clickable(role = Role.Button) { choice = setting },
+            currentValue = preferences[setting.key] ?: setting.values.first()) {
+            Canvas(Modifier.size(18.dp)) {
+                val dx = size.width * if (layoutDirection == LayoutDirection.Ltr) .14f else -.14f
+                val tip = center + Offset(dx, 0f)
+                for (dy in listOf(-.28f, .28f)) {
+                    drawLine(tint, center + Offset(-dx, size.height * dy), tip,
+                        strokeWidth = 1.75.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
         }
     }
 
@@ -68,14 +81,14 @@ internal fun BrowserSettings(page: Page, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("Back") }
             Spacer(Modifier.width(8.dp))
-            Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            Text("Settings", Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
         }
 
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 Modifier.widthIn(max = 680.dp).fillMaxWidth().testTag("parallax-settings"),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 item {
                     SettingsGroup("Search and home") {
@@ -202,11 +215,11 @@ private fun PasswordProvidersGroup(activity: MainActivity) {
 @Composable
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column {
-        Text(title, Modifier.padding(start = 8.dp, bottom = 8.dp).semantics { heading() },
+        Text(title, Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() },
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(content = content)
+            Column(Modifier.padding(vertical = 4.dp), content = content)
         }
     }
 }
@@ -219,12 +232,15 @@ private fun SettingsDivider() = HorizontalDivider(
 @Composable
 private fun SettingsRow(
     title: String, description: String?, modifier: Modifier = Modifier,
+    currentValue: String? = null,
     trailing: @Composable () -> Unit = {}
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (currentValue != null) Text(currentValue, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (description != null) Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         }

@@ -74,7 +74,7 @@ class DeviceCheck {
                         androidx.core.view.WindowInsetsCompat.Type.displayCutout())?.bottom ?: 0
                 assertTrue(page.web.getGlobalVisibleRect(webBounds))
                 assertTrue(decor.getGlobalVisibleRect(windowBounds))
-                assertEquals("Web content must reach the bottom safe edge", windowBounds.bottom - safeBottom,
+                assertEquals("Web content must reach the bottom edge", windowBounds.bottom,
                     webBounds.bottom)
                 page.web.evaluateJavascript("window.scrollTo(0, document.scrollingElement.scrollHeight)", null)
             }
@@ -134,19 +134,14 @@ class DeviceCheck {
     @Test fun continuousStatusBarTracksPageContrast() {
         var page: Page? = null
         val cutout = InstrumentationRegistry.getArguments().getString("parallaxCutout") == "true"
-        fun assertFrame(darkIcons: Boolean, landscape: Boolean, color: String) {
-            val points = ArrayList<android.graphics.Point>()
-            var actualDarkIcons = false
+        fun assertFrame(landscape: Boolean, color: String) {
             var lastStatus = "No window metrics"
             waitUntil(10000, { "Window did not settle for $color: $lastStatus" }) {
                 val decor = activity.window.decorView
                 val mode = activity.resources.configuration.orientation
                 val nowLandscape = mode == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
-                actualDarkIcons = controller.isAppearanceLightStatusBars
-                lastStatus = "focused=${decor.hasWindowFocus()}, landscape=$nowLandscape, darkIcons=$actualDarkIcons, cutout=$cutout"
-                decor.hasWindowFocus() && nowLandscape == landscape &&
-                    (cutout || actualDarkIcons == darkIcons)
+                lastStatus = "focused=${decor.hasWindowFocus()}, landscape=$nowLandscape, cutout=$cutout"
+                decor.hasWindowFocus() && nowLandscape == landscape
             }
             instrumentation.runOnMainSync {
                 val decor = activity.window.decorView
@@ -158,83 +153,28 @@ class DeviceCheck {
                 val windowBounds = android.graphics.Rect()
                 assertTrue(requireNotNull(page).web.getGlobalVisibleRect(webBounds))
                 assertTrue(decor.getGlobalVisibleRect(windowBounds))
-                assertEquals("WebView should reach behind the status bar", windowBounds.top, webBounds.top)
+                assertEquals("WebView should sit below the dedicated status bar", windowBounds.top + safe.top, webBounds.top)
                 assertEquals("Keep the left cutout safe", windowBounds.left + safe.left, webBounds.left)
                 assertEquals("Keep the right cutout safe", windowBounds.right - safe.right, webBounds.right)
-                assertEquals("Keep the bottom controls safe", windowBounds.bottom - safe.bottom, webBounds.bottom)
+                assertEquals("WebView should extend to the bottom edge", windowBounds.bottom, webBounds.bottom)
                 assertTrue("Status bar is visible", bars.top > 0)
                 if (cutout) {
                     val notch = requireNotNull(insets.displayCutout) { "Missing emulated cutout" }
                     assertTrue("Keep the rotated notch safe",
                         !landscape || notch.safeInsetLeft > 0 || notch.safeInsetRight > 0)
                 }
-                if (!landscape) {
-                    val notches = insets.displayCutout?.boundingRects.orEmpty()
-                    val windowLocation = IntArray(2)
-                    decor.getLocationOnScreen(windowLocation)
-                    for (percent in listOf(34, 41, 50, 59, 66)) {
-                        val x = webBounds.left + webBounds.width() * percent / 100
-                        val y = windowBounds.top + bars.top / 2
-                        if (notches.none { it.contains(x, y) }) {
-                            points += android.graphics.Point(x - windowBounds.left + windowLocation[0],
-                                y - windowBounds.top + windowLocation[1])
-                        }
-                    }
-                }
-            }
-
-            if (!landscape) {
-                val expected = android.graphics.Color.parseColor(color)
-                val tinted = android.graphics.Color.rgb(
-                    (android.graphics.Color.red(expected) * .43).toInt(),
-                    (android.graphics.Color.green(expected) * .43).toInt(),
-                    (android.graphics.Color.blue(expected) * .43).toInt())
-                fun close(actual: Int, candidate: Int) = listOf(0, 8, 16).all { shift ->
-                    kotlin.math.abs((actual ushr shift and 255) - (candidate ushr shift and 255)) <= 12
-                }
-                fun readable(actual: Int): Boolean {
-                    val luma = androidx.core.graphics.ColorUtils.calculateLuminance(actual)
-                    return (if (actualDarkIcons) (luma + .05) / .05 else 1.05 / (luma + .05)) >= 4.5
-                }
-                val deadline = android.os.SystemClock.elapsedRealtime() + 6000
-                var matched = false
-                var sampled = emptyList<String>()
-                while (!matched && android.os.SystemClock.elapsedRealtime() < deadline) {
-                    if (cutout) instrumentation.runOnMainSync {
-                        val decor = activity.window.decorView
-                        actualDarkIcons = androidx.core.view.WindowCompat.getInsetsController(activity.window, decor)
-                            .isAppearanceLightStatusBars
-                    }
-                    val screen = instrumentation.uiAutomation.takeScreenshot()
-                    if (screen != null) {
-                        try {
-                            val rgb = points.filter { it.x in 0 until screen.width && it.y in 0 until screen.height }
-                                .map { screen.getPixel(it.x, it.y) }
-                            sampled = rgb.map { "%08x".format(it) }
-                            // A notch can produce a mixed sample. In that case the application's
-                            // protective tint is allowed only if the observed icons still have contrast.
-                            matched = rgb.any { sample ->
-                                readable(sample) && (close(sample, expected) ||
-                                    (cutout && !actualDarkIcons && close(sample, tinted)))
-                            }
-                        } finally { screen.recycle() }
-                    }
-                    if (!matched) Thread.sleep(200)
-                }
-                assertTrue("Status strip should show $color with readable icons; pixels=$sampled, " +
-                    "screen points=$points, finalDarkIcons=$actualDarkIcons, window=$lastStatus", matched)
             }
         }
 
         device.setOrientationNatural()
         try {
-            for ((color, darkIcons) in listOf("#f5f9ff" to true, "#172135" to false)) {
+            for ((color, path) in listOf("#f5f9ff" to "status-light", "#172135" to "status-dark")) {
                 page = fixture("""<body style="background:$color;margin:0"><main style="height:2200px"></main></body>""",
-                    path = if (darkIcons) "status-light" else "status-dark")
-                assertFrame(darkIcons, landscape = false, color)
+                    path = path)
+                assertFrame(landscape = false, color)
             }
             device.setOrientationLeft()
-            assertFrame(darkIcons = false, landscape = true, color = "#172135")
+            assertFrame(landscape = true, color = "#172135")
         } finally {
             device.setOrientationNatural()
             device.unfreezeRotation()

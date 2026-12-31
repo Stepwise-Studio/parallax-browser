@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -64,37 +66,18 @@ internal fun statusTreatment(pixels: IntArray, alreadyShaded: Boolean = false): 
 }
 
 @Composable
-internal fun BoxScope.BrowserStatusStrip(window: Window, page: Page?, darkTheme: Boolean) {
+internal fun BoxScope.BrowserStatusStrip(window: Window, darkTheme: Boolean) {
     val density = LocalDensity.current
     val statusPixels = WindowInsets.statusBars.getTop(density)
-    val viewport = LocalConfiguration.current
-    var treatment by remember(page, page?.address) { mutableStateOf(protectedStatus) }
-
-    LaunchedEffect(page, page?.address, page?.progress, page?.scrollOffset, statusPixels,
-        viewport.screenWidthDp, viewport.screenHeightDp) {
-        if (page == null || statusPixels <= 0) return@LaunchedEffect
-        // Use the app's actual rendered window, not a software draw of WebView, which
-        // can paint its fallback background when the notch or viewport changes.
-        delay(100)
-        val web = page.live ?: return@LaunchedEffect
-        val shaded = treatment.shade
-        treatment = withTimeoutOrNull(900) {
-            sampleStatus(window, web, statusPixels, shaded)
-        } ?: protectedStatus
-    }
-
-    val darkIcons = if (page == null) !darkTheme else treatment.darkIcons
+    val darkIcons = !darkTheme
     SideEffect {
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = darkIcons
     }
-
-    if (page != null && treatment.shade && statusPixels > 0) {
+    if (statusPixels > 0) {
         val band = with(density) { statusPixels.toDp() }
-        Canvas(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(band + 10.dp)) {
-            val end = (statusPixels / size.height).coerceIn(0f, 1f)
-            val shade = Color.Black.copy(alpha = shadeOpacity)
-            // Protect readable white time/status icons on mixed backgrounds, fading below them.
-            drawRect(Brush.verticalGradient(0f to shade, end to shade, 1f to Color.Transparent))
+        val stripColor = MaterialTheme.colorScheme.background
+        Canvas(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(band)) {
+            drawRect(stripColor)
         }
     }
 }

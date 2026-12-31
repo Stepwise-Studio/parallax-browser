@@ -19,8 +19,18 @@ class TabReorderingTest {
         assertNull(tabs.moveTabBy("C", 1))
         assertNull(tabs.moveTabBy("missing", 1))
         assertNull(tabs.moveTabBy("B", 0))
-        assertNull(tabs.moveTabBy("A", 2))
         assertEquals(listOf("A", "B", "C"), tabs)
+    }
+
+    @Test fun longDragsMoveWholeSlotsAndClampAtBothEnds() {
+        val tabs = mutableListOf("A", "B", "C", "D")
+        assertEquals(2, tabReorderStep(167f, 56f, false))
+        assertEquals(-3, tabReorderStep(168f, 56f, true))
+        assertEquals(2, tabs.moveTabBy("A", 2))
+        assertEquals(listOf("B", "C", "A", "D"), tabs)
+        assertEquals(0, tabs.moveTabBy("A", -9))
+        assertEquals(3, tabs.moveTabBy("A", 9))
+        assertEquals(listOf("B", "C", "D", "A"), tabs)
     }
 
     @Test fun dragThresholdAndReadingDirectionAreRespected() {

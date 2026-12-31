@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.delay
 
@@ -30,7 +30,7 @@ private fun systemArtMotionEnabled(context: Context) = ValueAnimator.areAnimator
     }.getOrDefault(true)
 
 @Composable
-internal fun HomeAsciiArt(visible: Boolean, lifecycle: Lifecycle) {
+internal fun HomeAsciiArt(visible: Boolean, lifecycle: Lifecycle, artHeight: Dp) {
     val context = LocalContext.current
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     var motionAllowed by remember(context) { mutableStateOf(systemArtMotionEnabled(context)) }
@@ -63,8 +63,8 @@ internal fun HomeAsciiArt(visible: Boolean, lifecycle: Lifecycle) {
     val ink = lerp(colors.onBackground, colors.primary, .27f).toArgb()
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE } }
     // This is decorative, so expose no text or image description to accessibility services.
-    Canvas(Modifier.fillMaxWidth().height(124.dp).testTag("home-ascii-art")) {
-        paint.textSize = 11.dp.toPx()
+    Canvas(Modifier.fillMaxWidth().height(artHeight).testTag("home-ascii-art")) {
+        paint.textSize = minOf(size.width / 24f, size.height / 11f).coerceIn(7f * density, 16f * density)
         paint.color = ink
         val glyphWidth = paint.measureText("M")
         val lineHeight = paint.fontMetrics.descent - paint.fontMetrics.ascent

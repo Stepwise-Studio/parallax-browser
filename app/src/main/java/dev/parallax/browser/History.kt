@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
@@ -48,12 +48,27 @@ internal fun historyDateLabel(date: LocalDate, today: LocalDate, locale: Locale)
     else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
 }
 
+internal fun restorableVisit(removed: Link, current: List<Link>): Link? =
+    removed.takeIf { it.kind == HISTORY_KIND && current.none { row ->
+        row.kind == HISTORY_KIND && row.url == removed.url
+    } }
+
 @Composable
 internal fun BrowserHistory(library: Library, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val feed = remember(library) { library.browsingHistory() }
     val visits by feed.collectAsState(emptyList())
     var query by remember { mutableStateOf(TextFieldValue()) }
     var confirmClear by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    var removed by remember { mutableStateOf<Link?>(null) }
+    LaunchedEffect(removed) {
+        val visit = removed ?: return@LaunchedEffect
+        if (snackbar.showSnackbar("Visit removed", "Undo", duration = SnackbarDuration.Short) ==
+            SnackbarResult.ActionPerformed) {
+            restorableVisit(visit, feed.first())?.let(library::save)
+        }
+        removed = null
+    }
     val selection = LocalBrowserSelection.current
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
@@ -66,6 +81,7 @@ internal fun BrowserHistory(library: Library, onBack: () -> Unit, onOpen: (Strin
             TextButton(onClick = onBack) { Text("Back") }
             Spacer(Modifier.width(8.dp))
             Text("History", Modifier.weight(1f).semantics { heading() },
+                color = MaterialTheme.colorScheme.onBackground,
                 style = MaterialTheme.typography.headlineSmall)
             if (visits.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear history") }
         }
@@ -118,11 +134,15 @@ internal fun BrowserHistory(library: Library, onBack: () -> Unit, onOpen: (Strin
                             style = MaterialTheme.typography.labelLarge)
                     }
                     items(day.visits, key = { "visit:${it.url}" }) { visit ->
-                        HistoryVisit(visit, onOpen = { onOpen(visit.url) }, onRemove = { library.removeHistory(visit) })
+                        HistoryVisit(visit, onOpen = { onOpen(visit.url) }, onRemove = {
+                            library.removeHistory(visit)
+                            removed = visit
+                        })
                     }
                 }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp))
     }
 
     if (confirmClear) AlertDialog(
@@ -131,7 +151,7 @@ internal fun BrowserHistory(library: Library, onBack: () -> Unit, onOpen: (Strin
         text = { Text("This removes pages from History. Bookmarks and favourites are kept.") },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         confirmButton = {
-            TextButton(onClick = { library.clearHistory(); confirmClear = false }) { Text("Clear history now") }
+            TextButton(onClick = { removed = null; library.clearHistory(); confirmClear = false }) { Text("Clear history now") }
         }
     )
 }
@@ -148,9 +168,10 @@ private fun HistoryVisit(visit: Link, onOpen: () -> Unit, onRemove: () -> Unit) 
                 Text(visit.url.removePrefix("https://"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            TextButton(onClick = onRemove, modifier = Modifier.semantics {
-                contentDescription = "Remove $title from history"
-            }) { Text("Remove") }
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.hugeicons_cancel_01), "Remove $title from history",
+                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

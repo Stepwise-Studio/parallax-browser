@@ -14,6 +14,12 @@ class HistoryGroupingTest {
     private val alder = Link(HISTORY_KIND, "https://docs.fixture.test/notes", "Alder launch", beforeMidnight)
     private val birch = Link(HISTORY_KIND, "https://pages.fixture.test/project", "Birch project", afterMidnight)
 
+    @Test fun undoPreservesVisitTimeAndDoesNotOverwriteARevisit() {
+        assertEquals(alder, restorableVisit(alder, listOf(birch, alder.copy(kind = "Bookmarks"))))
+        assertEquals(null, restorableVisit(alder, listOf(alder.copy(time = afterMidnight))))
+        assertEquals(null, restorableVisit(alder.copy(kind = "Bookmarks"), emptyList()))
+    }
+
     @Test fun groupsByDeviceLocalDateAndKeepsOnlyHistory() {
         val groups = groupHistory(listOf(alder, birch, alder.copy(kind = "Bookmarks")), "", zone)
         assertEquals(listOf(LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 21)), groups.map { it.date })

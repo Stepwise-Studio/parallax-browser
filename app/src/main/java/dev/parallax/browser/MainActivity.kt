@@ -11,6 +11,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,7 +100,7 @@ private class BrowserWebView(context: Context) : WebView(context) {
     // WebView's logical scroll range can be a few pixels beyond the final CSS position.
     fun nearVerticalEnd(): Boolean {
         val remaining = computeVerticalScrollRange() - computeVerticalScrollExtent() - computeVerticalScrollOffset()
-        return scrollY > 0 && (!canScrollVertically(1) || remaining <= 3 * resources.displayMetrics.density)
+        return !canScrollVertically(1) || (scrollY > 0 && remaining <= 3 * resources.displayMetrics.density)
     }
 }
 
@@ -338,10 +343,11 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
         }
     }
     val edgeWeb = panel == null && !overview && !page.rendererLost && page.address.isNotEmpty()
-    val safeSides = WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-    val safeArea = WindowInsets.safeDrawing.only(if (edgeWeb) safeSides else safeSides + WindowInsetsSides.Top)
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .windowInsetsPadding(safeArea).imePadding()) {
+    val safeSides = WindowInsetsSides.Horizontal + WindowInsetsSides.Top
+    val safeArea = WindowInsets.safeDrawing.only(if (edgeWeb) safeSides else safeSides + WindowInsetsSides.Bottom)
+    val outer = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+    Box(outer) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(safeArea).imePadding()) {
         if (panel == BrowserPanel.Settings) {
             BrowserSettings(page, onBack = { panel = null })
         } else if (panel == BrowserPanel.History) {
@@ -403,7 +409,9 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
                 WebContent(page)
             }
             key(page.address.isEmpty()) {
-                Bar(page, Modifier.align(Alignment.BottomCenter), frost,
+                val barModifier = if (edgeWeb) Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                else Modifier.align(Alignment.BottomCenter)
+                Bar(page, barModifier, frost,
                     showTabs = { overview = true },
                     showSettings = { panel = BrowserPanel.Settings },
                     showHistory = { panel = BrowserPanel.History },
@@ -413,8 +421,8 @@ private fun Browser(lifecycle: Lifecycle, darkTheme: Boolean) {
                     })
             }
         }
-        BrowserStatusStrip((context as MainActivity).window,
-            page = page.takeIf { edgeWeb && bridge.fullscreen == null }, darkTheme = darkTheme)
+        }
+        BrowserStatusStrip((context as MainActivity).window, darkTheme = darkTheme)
     }
     if (tabSearchVisible) {
         NewTabSearch(
@@ -477,12 +485,15 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
             var dragX by remember(tab.id) { mutableFloatStateOf(0f) }
             var dragY by remember(tab.id) { mutableFloatStateOf(0f) }
 
+            // Compose applies the system animation duration scale to the return tween.
+            val offsetX by animateFloatAsState(dragX, tween(if (dragX == 0f) 170 else 0), label = "Grip return")
+            val offsetY by animateFloatAsState(dragY, tween(if (dragY == 0f) 170 else 0), label = "Card return")
             Surface(
                 Modifier.fillMaxSize().testTag("recent-tab-${tab.id}")
                     .graphicsLayer {
-                        translationX = dragX * .56f
-                        translationY = dragY
-                        if (size.height > 0f) alpha = (1f + dragY / size.height).coerceIn(.6f, 1f)
+                        translationX = offsetX * .56f
+                        translationY = offsetY
+                        if (size.height > 0f) alpha = (1f + offsetY / size.height).coerceIn(.6f, 1f)
                     }
                     .semantics {
                         this.selected = pager.settledPage == index
@@ -529,11 +540,9 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                         .testTag("recent-tab-grip-${tab.id}")
                         .pointerInput(tab.id, rightToLeft) {
                             awaitEachGesture {
-                                // An intentional drag starts on this grip only. Consume it in
-                                // Initial so the card and horizontal pager do not claim it.
+                                // Leave vertical gestures to the card until horizontal intent is clear.
                                 val finger = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                if (finger.isConsumed) return@awaitEachGesture
-                                finger.consume()
+                                var claimed = false
                                 var horizontal = 0f
                                 var vertical = 0f
                                 var step: Int? = null
@@ -545,11 +554,15 @@ private fun Cards(pages: List<Page>, selected: Page, select: (Page) -> Unit,
                                         val delta = change.positionChange()
                                         horizontal += delta.x
                                         vertical += delta.y
+                                        if (!claimed) {
+                                            if (!change.pressed) break
+                                            if (maxOf(abs(horizontal), abs(vertical)) < viewConfiguration.touchSlop) continue
+                                            if (abs(vertical) >= abs(horizontal)) break
+                                            claimed = true
+                                        }
                                         change.consume()
                                         if (!change.pressed) {
-                                            if (abs(horizontal) > abs(vertical)) {
-                                                step = tabReorderStep(horizontal, 56.dp.toPx(), rightToLeft)
-                                            }
+                                            step = tabReorderStep(horizontal, 56.dp.toPx(), rightToLeft)
                                             break
                                         }
                                         dragX = horizontal
@@ -633,91 +646,125 @@ private fun Bar(page: Page, modifier: Modifier, frost: FrostSample?, showTabs: (
         if (!privateSession && page.library.prefs.collectAsState().value["Google suggestions"] == "On") Suggestions(draft.text,modifier,::submit)
     }
     BackHandler(editing) { cancel() }
-    // Keep active input and menus available. When hidden, no floating hit targets cover the page.
-    val hide = page.address.isNotEmpty() && (page.compact || page.atDocumentEnd) &&
-        !editing && !menu && !clipboardMenu && page.progress == 100
-    if (hide) return
-    Row(modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FrostControl(if (editing) null else frost, Modifier.weight(1f)) {
-            Box(contentAlignment = Alignment.Center) {
-                if (editing) {
-                    LaunchedEffect(Unit) { requester.requestFocus() }
-                    TextField(draft, { draft = it; invalid = false },
-                        Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "Search or enter address" },
-                        singleLine = true, isError = invalid,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            errorContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            errorIndicatorColor = Color.Transparent,
-                            cursorColor = selection.caret,
-                            selectionColors = selection.selectionColors
-                        ),
-                        visualTransformation = selection.selectedText(draft.selection),
-                        placeholder = { Text(prompt) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            submit(draft.text)
-                        }))
-                } else {
-                    Box(Modifier.fillMaxWidth().height(52.dp).testTag("browser-address")
-                        .addressSwipes(showTabs, switchTab)
-                        .combinedClickable(onClickLabel = "Edit address", role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Address options",
-                            onLongClick = { clipboardMenu = true }, onClick = {
-                        page.compact = false
-                        draft = TextFieldValue(page.address, TextRange(0, page.address.length))
-                        editing = true
-                    }).semantics {
-                            customActions = listOf(CustomAccessibilityAction("Show tabs") { showTabs(); true })
-                        }, contentAlignment = Alignment.CenterStart) {
-                        val host = displayHost(page.address) ?: prompt
-                        AndroidView(factory = { ctx ->
-                            android.widget.TextView(ctx).apply {
-                                setTextColor(ink.toArgb())
-                                textSize = 16f
-                                gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-                                setSingleLine()
-                                ellipsize = android.text.TextUtils.TruncateAt.START
-                                isClickable = false
-                            }
-                        }, update = { it.text = host; it.setTextColor(ink.toArgb()) },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
+    // A short document has no scroll gesture to reveal hidden controls. Reserve
+    // space once per load, before the inset itself changes the scroll range.
+    val inset = with(LocalDensity.current) { 76.dp.roundToPx() }
+    val viewport = LocalConfiguration.current
+    var reserved by remember(page, page.address, page.progress, inset,
+        viewport.screenWidthDp, viewport.screenHeightDp) { mutableStateOf(false) }
+    var initialEnd by remember(page, page.address, page.progress, page.scrollOffset) { mutableStateOf(false) }
+    DisposableEffect(page, page.address, page.progress, inset,
+        viewport.screenWidthDp, viewport.screenHeightDp) {
+        val web = page.live as? BrowserWebView
+        val host = web?.parent as? androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        var active = true
+        if (web != null && host != null && page.address.isNotEmpty() && page.progress == 100) {
+            web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (!active || web.parent !== host || web.height <= inset) return
+                    val short = !web.canScrollVertically(-1) && !web.canScrollVertically(1)
+                    reserved = short
+                    if (short) host.setPadding(0, 0, 0, inset)
+                    initialEnd = !short && web.nearVerticalEnd()
+                }
+            })
+        }
+        onDispose {
+            active = false
+            if (host?.paddingBottom == inset) host.setPadding(0, 0, 0, 0)
+        }
+    }
+    val hide = page.address.isNotEmpty() && (page.compact || page.atDocumentEnd || initialEnd) &&
+        !editing && !menu && !clipboardMenu && page.progress == 100 && !reserved
+    AnimatedVisibility(
+        visible = !hide, modifier = modifier,
+        enter = slideInVertically(tween(190)) { it } + fadeIn(tween(140)),
+        exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(130))
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FrostControl(if (editing) null else frost, Modifier.weight(1f)) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (editing) {
+                        LaunchedEffect(Unit) { requester.requestFocus() }
+                        TextField(draft, { draft = it; invalid = false },
+                            Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "Search or enter address" },
+                            singleLine = true, isError = invalid,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                errorContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                errorIndicatorColor = Color.Transparent,
+                                cursorColor = selection.caret,
+                                selectionColors = selection.selectionColors
+                            ),
+                            visualTransformation = selection.selectedText(draft.selection),
+                            placeholder = { Text(prompt) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = {
+                                submit(draft.text)
+                            }))
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(46.dp).testTag("browser-address")
+                            .addressSwipes(showTabs, switchTab)
+                            .combinedClickable(onClickLabel = "Edit address", role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Address options",
+                                onLongClick = { clipboardMenu = true }, onClick = {
+                            page.compact = false
+                            draft = TextFieldValue(page.address, TextRange(0, page.address.length))
+                            editing = true
+                        }).semantics {
+                                customActions = listOf(CustomAccessibilityAction("Show tabs") { showTabs(); true })
+                            }, contentAlignment = Alignment.CenterStart) {
+                            val host = displayHost(page.address)
+                            val labelColor = if (host != null) ink else MaterialTheme.colorScheme.onSurfaceVariant
+                            val label = host ?: prompt
+                            AndroidView(factory = { ctx ->
+                                android.widget.TextView(ctx).apply {
+                                    setTextColor(labelColor.toArgb())
+                                    textSize = 15f
+                                    gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                                    setSingleLine()
+                                    ellipsize = android.text.TextUtils.TruncateAt.START
+                                    isClickable = false
+                                }
+                            }, update = { it.text = label; it.setTextColor(labelColor.toArgb()) },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
 
+                        }
                     }
+                    DropdownMenu(clipboardMenu, { clipboardMenu = false }) {
+                        DropdownMenuItem({ Text("Copy address") }, {
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Address", page.address))
+                            clipboardMenu = false
+                        }, enabled = page.address.isNotBlank())
+                        DropdownMenuItem({ Text("Paste") }, { paste(false) })
+                        DropdownMenuItem({ Text("Paste and go") }, { paste(true) })
+                    }
+                    if (page.progress < 100) LinearProgressIndicator({ page.progress / 100f },
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
                 }
-                DropdownMenu(clipboardMenu, { clipboardMenu = false }) {
-                    DropdownMenuItem({ Text("Copy address") }, {
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Address", page.address))
-                        clipboardMenu = false
-                    }, enabled = page.address.isNotBlank())
-                    DropdownMenuItem({ Text("Paste") }, { paste(false) })
-                    DropdownMenuItem({ Text("Paste and go") }, { paste(true) })
+            }
+            if (!editing) FrostControl(frost, Modifier.size(46.dp)) {
+                IconButton(newTab, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_add_01), "New tab", Modifier.size(20.dp)) }
+            }
+            Box {
+                FrostControl(if (editing) null else frost, Modifier.size(46.dp)) {
+                    IconButton({
+                    if (editing) cancel() else if (page.progress < 100) {
+                        page.stopped = true
+                        page.web.stopLoading()
+                        page.progress = 100
+                    } else menu = true
+                }, Modifier.size(48.dp)) {
+                    if (editing || page.progress < 100) Icon(painterResource(R.drawable.hugeicons_cancel_01), if (editing) "Cancel editing" else "Stop loading", Modifier.size(20.dp))
+                    else Icon(painterResource(R.drawable.hugeicons_more_vertical), "Page actions", Modifier.size(20.dp))
                 }
-                if (page.progress < 100) LinearProgressIndicator({ page.progress / 100f },
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
-            }
-        }
-        if (!editing) FrostControl(frost, Modifier.size(52.dp)) {
-            IconButton(newTab, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.hugeicons_add_01), "New tab") }
-        }
-        Box {
-            FrostControl(if (editing) null else frost, Modifier.size(52.dp)) {
-                IconButton({
-                if (editing) cancel() else if (page.progress < 100) {
-                    page.stopped = true
-                    page.web.stopLoading()
-                    page.progress = 100
-                } else menu = true
-            }, Modifier.size(48.dp)) {
-                if (editing || page.progress < 100) Icon(painterResource(R.drawable.hugeicons_cancel_01), if (editing) "Cancel editing" else "Stop loading")
-                else Icon(painterResource(R.drawable.hugeicons_more_vertical), "Page actions")
-            }
-            }
-            BrowserMenu(page, menu, showTabs, showSettings, showHistory) { menu = false }
+                }
+                BrowserMenu(page, menu, showTabs, showSettings, showHistory) { menu = false }
 
+            }
         }
     }
 }

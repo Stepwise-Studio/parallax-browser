@@ -3,6 +3,7 @@ package dev.parallax.browser
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -73,18 +74,20 @@ internal fun FrostControl(sample: FrostSample?, modifier: Modifier = Modifier, c
     var position by remember { mutableStateOf(IntOffset.Zero) }
     val dark = MaterialTheme.colorScheme.background == night.background
     val ink = MaterialTheme.colorScheme.onSurface
-    val base = if (dark) Color(0xff141619) else Color(0xfff0f4f9)
+    val base = if (dark) Color(0xff16191e) else Color(0xffeaf0f7)
+    val rim = if (dark) Color.White.copy(alpha = .12f) else Color.White.copy(alpha = .60f)
     CompositionLocalProvider(LocalContentColor provides ink) {
         Box(modifier.onGloballyPositioned {
             val point = it.boundsInWindow().topLeft
             position = IntOffset(point.x.toInt(), point.y.toInt())
-        }.clip(CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize().background(base))
+        }.clip(CircleShape).border(0.5.dp, rim, CircleShape), contentAlignment = Alignment.Center) {
             if (sample != null) {
-                Canvas(Modifier.matchParentSize().blur(14.dp)) {
+                Canvas(Modifier.matchParentSize().blur(16.dp)) {
                     drawImage(sample.image, dstOffset = sample.origin - position, dstSize = sample.area)
                 }
-                Box(Modifier.matchParentSize().background(base.copy(alpha = if (dark) .83f else .72f)))
+                Box(Modifier.matchParentSize().background(base.copy(alpha = if (dark) .52f else .64f)))
+            } else {
+                Box(Modifier.matchParentSize().background(base))
             }
             content()
         }
